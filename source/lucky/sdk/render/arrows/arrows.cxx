@@ -244,29 +244,27 @@ static auto keep_above( HWND window, HWND browser ) -> void
 	SetWindowPos( window, higher == nullptr ? HWND_TOP : higher, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE );
 }
 
-static auto ink_from( const std::array< int, 4 >& color ) -> ink_t
+static auto ink_from( const std::array< int, 4 >& color, const int opacity ) -> ink_t
 {
 	ink_t ink;
 
 	ink.red	  = std::clamp( color[ 0 ], 0, 255 );
 	ink.green = std::clamp( color[ 1 ], 0, 255 );
 	ink.blue  = std::clamp( color[ 2 ], 0, 255 );
-	ink.alpha = std::clamp( color[ 3 ], 0, 255 );
+	ink.alpha = std::clamp( color[ 3 ], 0, 255 ) * std::clamp( opacity, 0, 100 ) / 100;
 
 	return ink;
 }
 
-static auto ink_for( const int index ) -> ink_t
+static auto ink_for( const lucky::settings_t& settings, const int index ) -> ink_t
 {
-	const auto settings = lucky::config_t::instance( ).get( );
-
 	if ( index <= 0 )
-		return ink_from( settings.color_green );
+		return ink_from( settings.color_green, settings.arrow_opacity );
 
 	if ( index == 1 )
-		return ink_from( settings.color_yellow );
+		return ink_from( settings.color_yellow, settings.arrow_opacity );
 
-	return ink_from( settings.color_orange );
+	return ink_from( settings.color_orange, settings.arrow_opacity );
 }
 
 auto CALLBACK lucky::arrows_t::procedure( HWND window, UINT message, WPARAM wparam, LPARAM lparam ) -> LRESULT
@@ -358,7 +356,7 @@ auto lucky::arrows_t::ensure( const int width, const int height ) -> bool
 	return bitmap != nullptr && bits != nullptr;
 }
 
-auto lucky::arrows_t::paint( const analysis_t* analysis, const bool white_at_bottom, const bool show_reply, const bool ours ) -> void
+auto lucky::arrows_t::paint( const analysis_t* analysis, const bool white_at_bottom, const bool show_reply, const bool ours, const settings_t& settings ) -> void
 {
 	if ( bits == nullptr || analysis == nullptr )
 		return;
@@ -374,7 +372,7 @@ auto lucky::arrows_t::paint( const analysis_t* analysis, const bool white_at_bot
 		const auto& other = ours ? analysis->moves.front( ).reply : analysis->moves.front( ).uci;
 
 		if ( !other.empty( ) )
-			paint_uci( pixels, image_w, image_h, other, white_at_bottom, thickness, ink_from( lucky::config_t::instance( ).get( ).color_blue ) );
+			paint_uci( pixels, image_w, image_h, other, white_at_bottom, thickness, ink_from( settings.color_blue, settings.arrow_opacity ) );
 	}
 
 	for ( auto index = count - 1; index >= 0; --index )
@@ -384,7 +382,7 @@ auto lucky::arrows_t::paint( const analysis_t* analysis, const bool white_at_bot
 		if ( uci.empty( ) )
 			continue;
 
-		paint_uci( pixels, image_w, image_h, uci, white_at_bottom, thickness, ink_for( index ) );
+		paint_uci( pixels, image_w, image_h, uci, white_at_bottom, thickness, ink_for( settings, index ) );
 	}
 }
 
@@ -399,13 +397,13 @@ auto lucky::arrows_t::present( const bool show, void* above, const int x, const 
 	const auto colors	   = lucky::config_t::instance( ).get( );
 	auto stamp			   = stamp_of( analysis, white_at_bottom, show_reply, ours );
 	stamp				   = stamp * 131 + static_cast< std::uint64_t >( colors.color_green[ 0 ] + colors.color_yellow[ 0 ] * 3 + colors.color_orange[ 0 ] * 5 + colors.color_blue[ 0 ] * 7 );
-	stamp				   = stamp * 131 + static_cast< std::uint64_t >( colors.color_green[ 1 ] + colors.color_blue[ 3 ] );
+	stamp				   = stamp * 131 + static_cast< std::uint64_t >( colors.color_green[ 1 ] + colors.color_blue[ 3 ] + colors.arrow_opacity );
 	const auto pixels_same = placed && placed_w == width && placed_h == height && drawn == stamp && drawn_white == white_at_bottom && drawn_reply == show_reply;
 	const auto place_same  = pixels_same && placed_x == x && placed_y == y;
 
 	if ( !pixels_same )
 	{
-		paint( analysis, white_at_bottom, show_reply, ours );
+		paint( analysis, white_at_bottom, show_reply, ours, colors );
 
 		const auto screen	= GetDC( nullptr );
 		const auto memory	= CreateCompatibleDC( screen );

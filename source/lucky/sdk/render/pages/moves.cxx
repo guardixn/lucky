@@ -198,20 +198,18 @@ auto lucky::draw_moves( const view_t& view ) -> void
 	ImGui::SetCursorScreenPos( ImVec2( row.x + 18.f + board + 8.f, row.y ) );
 	ImGui::BeginGroup( );
 
+	const auto asked = view.config != nullptr ? std::clamp( view.config->lines, 1, max_lines ) : max_lines;
+	const auto count = ready ? std::min( asked, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) ) : 0;
+
 	ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 0.62f, 0.62f, 0.58f, 1.f ) );
-	ImGui::BeginChild( "lines", ImVec2( 230.f, 52.f ), false, ImGuiWindowFlags_NoScrollbar );
+	ImGui::BeginChild( "lines", ImVec2( 230.f, 80.f ), false );
 
-	if ( ready )
+	for ( auto index = 0; index < count; ++index )
 	{
-		const auto count = std::min( 4, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) );
+		const auto& line = analysis->moves[ static_cast< std::size_t >( index ) ].line;
 
-		for ( auto index = 0; index < count; ++index )
-		{
-			const auto& line = analysis->moves[ static_cast< std::size_t >( index ) ].line;
-
-			if ( !line.empty( ) )
-				ImGui::TextWrapped( "%s", line.c_str( ) );
-		}
+		if ( !line.empty( ) )
+			ImGui::TextWrapped( "%s", line.c_str( ) );
 	}
 
 	ImGui::EndChild( );
@@ -235,40 +233,37 @@ auto lucky::draw_moves( const view_t& view ) -> void
 		ImGui::TextUnformatted( describe( your_cp, your_mate ) );
 
 		const auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
-		const auto count = std::min( 4, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) );
-	static constexpr ImU32 tints[] = {
-		IM_COL32( 78, 214, 96, 70 ),
-		IM_COL32( 232, 198, 64, 60 ),
-		IM_COL32( 232, 142, 52, 55 ),
-	};
+		static constexpr ImU32 tints[] = {
+			IM_COL32( 78, 214, 96, 70 ),
+			IM_COL32( 232, 198, 64, 60 ),
+			IM_COL32( 232, 142, 52, 55 ),
+		};
 
-		if ( ImGui::BeginTable( "moves", 3, flags, ImVec2( 220.f, board - 36.f ) ) )
-	{
-		ImGui::TableSetupColumn( "#", ImGuiTableColumnFlags_WidthFixed, 36.f );
-		ImGui::TableSetupColumn( "Move", ImGuiTableColumnFlags_WidthFixed, 88.f );
-		ImGui::TableSetupColumn( "Eval", ImGuiTableColumnFlags_WidthFixed, 72.f );
-		ImGui::TableHeadersRow( );
-
-		for ( auto index = 0; index < count; ++index )
+		if ( ImGui::BeginTable( "moves", 3, flags, ImVec2( 220.f, std::max( 72.f, board - 124.f ) ) ) )
 		{
-			const auto& move = analysis->moves[ static_cast< std::size_t >( index ) ];
-			ImGui::TableNextRow( );
+			ImGui::TableSetupColumn( "#", ImGuiTableColumnFlags_WidthFixed, 36.f );
+			ImGui::TableSetupColumn( "Move", ImGuiTableColumnFlags_WidthFixed, 88.f );
+			ImGui::TableSetupColumn( "Eval", ImGuiTableColumnFlags_WidthFixed, 72.f );
+			ImGui::TableHeadersRow( );
 
-			ImGui::TableSetBgColor( ImGuiTableBgTarget_RowBg0, index < 3 ? tints[ index ] : IM_COL32( 255, 255, 255, 16 ) );
+			for ( auto index = 0; index < count; ++index )
+			{
+				const auto& move = analysis->moves[ static_cast< std::size_t >( index ) ];
+				ImGui::TableNextRow( );
+				ImGui::TableSetBgColor( ImGuiTableBgTarget_RowBg0, index < 3 ? tints[ index ] : IM_COL32( 255, 255, 255, 16 ) );
+				ImGui::TableNextColumn( );
+				ImGui::Text( "%d/%d", index + 1, move.depth );
+				ImGui::TableNextColumn( );
 
-			ImGui::TableNextColumn( );
-			ImGui::Text( "%d/%d", index + 1, move.depth );
-			ImGui::TableNextColumn( );
+				if ( !your_turn || move.san.empty( ) )
+					ImGui::TextUnformatted( "-" );
+				else
+					ImGui::TextUnformatted( move.san.c_str( ) );
 
-			if ( !your_turn || move.san.empty( ) )
-				ImGui::TextUnformatted( "-" );
-			else
-				ImGui::TextUnformatted( move.san.c_str( ) );
-			ImGui::TableNextColumn( );
-
-			const auto row = format_eval( move, your_turn );
-			ImGui::TextUnformatted( row.c_str( ) );
-		}
+				ImGui::TableNextColumn( );
+				const auto eval_row = format_eval( move, your_turn );
+				ImGui::TextUnformatted( eval_row.c_str( ) );
+			}
 
 			ImGui::EndTable( );
 		}

@@ -22,7 +22,7 @@ namespace lucky
 		static auto CALLBACK procedure( HWND window, UINT message, WPARAM wparam, LPARAM lparam ) -> LRESULT;
 
 		auto ensure( int width, int height ) -> bool;
-		auto paint( const analysis_t* analysis, bool white_at_bottom, bool show_reply, bool ours ) -> void;
+		auto paint( const analysis_t* analysis, bool white_at_bottom, bool show_reply, bool ours, const settings_t& settings ) -> void;
 
 		auto hide( ) -> void;
 

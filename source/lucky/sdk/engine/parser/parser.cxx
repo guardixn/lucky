@@ -1,5 +1,7 @@
 #include <sdk/engine/parser/parser.hxx>
 
+#include <utils/config/config.hxx>
+
 #if defined( _MSC_VER )
 	#pragma warning( push, 0 )
 #endif
@@ -167,7 +169,7 @@ auto lucky::parse_line( const std::string_view line ) -> parsed_line_t
 
 auto lucky::to_ranked( const std::string_view fen, const parsed_line_t& line ) -> std::optional< ranked_move_t >
 {
-	if ( !line.has_score || line.pv.empty( ) || line.bounded || line.depth <= 0 || line.multipv < 1 || line.multipv > 4 )
+	if ( !line.has_score || line.pv.empty( ) || line.bounded || line.depth <= 0 || line.multipv < 1 || line.multipv > max_lines )
 		return std::nullopt;
 
 	chess::Board board( fen );

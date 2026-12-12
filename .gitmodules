@@ -7,3 +7,15 @@
 [submodule "source/lucky/third_party/lc0"]
 	path = source/lucky/third_party/lc0
 	url = https://github.com/LeelaChessZero/lc0.git
+[submodule "source/lucky/third_party/berserk"]
+	path = source/lucky/third_party/berserk
+	url = https://github.com/jhonnold/berserk.git
+[submodule "source/lucky/third_party/caissa"]
+	path = source/lucky/third_party/caissa
+	url = https://github.com/Witek902/Caissa.git
+[submodule "source/lucky/third_party/obsidian"]
+	path = source/lucky/third_party/obsidian
+	url = https://github.com/gab8192/Obsidian.git
+[submodule "source/lucky/third_party/plentychess"]
+	path = source/lucky/third_party/plentychess
+	url = https://github.com/Yoshie2000/PlentyChess.git

@@ -121,28 +121,20 @@ static auto engine_file( const lucky::settings_t& opt ) -> std::filesystem::path
 
 	const auto engines = directory / "engines";
 
-	if ( opt.engine == "lc0" )
+	if ( opt.engine == "lc0" || opt.engine == "maia" )
 		return engines / "lc0.exe";
 
-	if ( opt.engine == "maia" )
-	{
-		std::error_code error;
-		const auto maia = engines / "maia.exe";
+	if ( opt.engine != "stockfish" && !opt.engine.empty( ) )
+		return engines / ( opt.engine + ".exe" );
 
-		if ( std::filesystem::exists( maia, error ) )
-			return maia;
-
-		return engines / "lc0.exe";
-	}
-
-	if ( !opt.stockfish.empty( ) )
-		return opt.stockfish;
-
-	std::error_code bundled_error;
 	const auto bundled = engines / "stockfish.exe";
+	std::error_code bundled_error;
 
 	if ( std::filesystem::exists( bundled, bundled_error ) )
 		return bundled;
+
+	if ( !opt.stockfish.empty( ) )
+		return opt.stockfish;
 
 	return directory / "stockfish.exe";
 }
@@ -152,7 +144,7 @@ auto lucky::engine_t::send_options( const settings_t& opt, const int lines ) -> 
 	const auto elo	   = std::clamp( opt.elo, 1320, 3190 );
 	const auto threads = std::clamp( opt.threads, 1, 128 );
 	const auto hash	   = std::clamp( opt.hash_mb, 1, 4096 );
-	const auto multipv = std::clamp( lines, 1, 4 );
+	const auto multipv = std::clamp( lines, 1, max_lines );
 	const auto human   = std::clamp( opt.humanization, 0, 100 );
 
 	write_line( "setoption name Threads value " + std::to_string( threads ) );
@@ -160,14 +152,38 @@ auto lucky::engine_t::send_options( const settings_t& opt, const int lines ) -> 
 
 	if ( opt.engine == "lc0" || opt.engine == "maia" )
 	{
-		if ( !opt.net.empty( ) )
-			write_line( "setoption name WeightsFile value " + opt.net );
+		if ( !opt.lc0_net.empty( ) )
+		{
+			const auto file = lucky::config_t::instance( ).directory( ) / "engines" / "networks" / opt.lc0_net;
+			write_line( "setoption name WeightsFile value " + file.string( ) );
+		}
 
 		return;
 	}
 
+	if ( opt.engine != "stockfish" && !opt.engine.empty( ) )
+	{
+		auto table	  = std::clamp( opt.hash_mb, 1, 4096 );
+		auto overhead = std::clamp( opt.move_overhead, 0, 500 );
+
+		if ( opt.engine == "berserk" )
+			table = std::max( table, 2 );
+
+		if ( opt.engine == "plentychess" )
+			overhead = std::max( overhead, 10 );
+
+		const char* overhead_name = "Move Overhead";
+
+		if ( opt.engine == "berserk" || opt.engine == "plentychess" || opt.engine == "caissa" )
+			overhead_name = "MoveOverhead";
+
+		write_line( "setoption name Hash value " + std::to_string( table ) );
+		write_line( std::string( "setoption name " ) + overhead_name + " value " + std::to_string( overhead ) );
+		return;
+	}
+
 	const auto file = opt.net.empty( ) ? std::string( default_net ) : opt.net;
-	const auto net	= std::filesystem::path( file ).has_parent_path( ) ? file : std::string( "nnue/" ) + file;
+	const auto net	= std::filesystem::path( file ).has_parent_path( ) ? file : ( lucky::config_t::instance( ).directory( ) / "engines" / "networks" / file ).string( );
 
 	if ( opt.uncapped && human <= 0 )
 	{
@@ -214,8 +230,9 @@ auto lucky::engine_t::begin_search( ) -> void
 
 		fen	  = desired_fen;
 		opt	  = options;
-		lines = desired_multipv;
-		dirty = options_dirty || applied_multipv != desired_multipv;
+		lines = std::clamp( opt.lines, 1, max_lines );
+		desired_multipv = lines;
+		dirty = options_dirty || applied_multipv != lines;
 
 		if ( fen.empty( ) || hold_search )
 			return;
@@ -232,7 +249,7 @@ auto lucky::engine_t::begin_search( ) -> void
 		send_options( opt, lines );
 		{
 			const std::lock_guard lock( gate );
-			applied_multipv = std::clamp( lines, 1, 64 );
+			applied_multipv = lines;
 		}
 
 		write_line( "isready" );
@@ -247,6 +264,9 @@ auto lucky::engine_t::begin_search( ) -> void
 
 	if ( opt.depth_limit > 0 )
 		go += " depth " + std::to_string( std::clamp( opt.depth_limit, 1, 40 ) );
+
+	if ( opt.node_limit > 0 )
+		go += " nodes " + std::to_string( std::clamp( opt.node_limit, 1000, 100000000 ) );
 
 	write_line( go );
 
@@ -337,26 +357,72 @@ auto lucky::engine_t::on_line( const std::string& line ) -> void
 		return;
 
 	std::string fen;
+	auto limit = 1;
 	{
 		const std::lock_guard lock( gate );
-		fen = analysis.fen;
+		fen	  = analysis.fen;
+		limit = std::clamp( desired_multipv, 1, max_lines );
 	}
 
-	if ( fen.empty( ) )
+	if ( fen.empty( ) || parsed.multipv < 1 || parsed.multipv > limit || !parsed.has_score || parsed.pv.empty( ) || parsed.bounded || parsed.depth <= 0 )
 		return;
 
-	std::optional< ranked_move_t > ranked;
-	try
+	struct slot_t
 	{
-		ranked = to_ranked( fen, parsed );
-	}
-	catch ( const std::exception& )
+		std::string key;
+		ranked_move_t ranked;
+		bool ready = false;
+	};
+
+	static std::string cached_fen;
+	static slot_t slots[ max_lines ];
+
+	if ( cached_fen != fen )
 	{
-		return;
+		cached_fen = fen;
+
+		for ( auto& slot : slots )
+			slot.ready = false;
 	}
 
-	if ( !ranked )
-		return;
+	auto key = std::string( );
+	for ( const auto& token : parsed.pv )
+	{
+		if ( !key.empty( ) )
+			key.push_back( ' ' );
+
+		key += token;
+	}
+
+	auto& slot	= slots[ parsed.multipv - 1 ];
+	auto ranked = std::optional< ranked_move_t > { };
+
+	if ( slot.ready && slot.key == key )
+	{
+		ranked			  = slot.ranked;
+		ranked->depth	  = parsed.depth;
+		ranked->score_cp  = parsed.score_cp;
+		ranked->has_mate  = parsed.has_mate;
+		ranked->mate	  = parsed.mate;
+	}
+	else
+	{
+		try
+		{
+			ranked = to_ranked( fen, parsed );
+		}
+		catch ( const std::exception& )
+		{
+			return;
+		}
+
+		if ( !ranked )
+			return;
+
+		slot.key	= std::move( key );
+		slot.ranked = *ranked;
+		slot.ready	= true;
+	}
 
 	const std::lock_guard lock( gate );
 	if ( analysis.fen != fen )
@@ -377,6 +443,7 @@ auto lucky::engine_t::on_line( const std::string& line ) -> void
 	if ( !replaced )
 		analysis.moves.push_back( *ranked );
 
+	std::erase_if( analysis.moves, [ limit ]( const ranked_move_t& move ) { return move.rank < 1 || move.rank > limit; } );
 	std::sort( analysis.moves.begin( ), analysis.moves.end( ), []( const ranked_move_t& left, const ranked_move_t& right ) { return left.rank < right.rank; } );
 
 	analysis.line_count = static_cast< int >( analysis.moves.size( ) );
@@ -434,17 +501,20 @@ auto lucky::engine_t::pump( ) -> void
 
 		if ( have_options )
 		{
-			options		  = std::move( options_command.options );
-			options_dirty = true;
+			options			= std::move( options_command.options );
+			options_dirty	= true;
+			desired_multipv = std::clamp( options.lines, 1, max_lines );
 		}
 
 		if ( have_go )
 		{
-			if ( go_command.multipv != desired_multipv )
+			const auto lines = std::clamp( have_options ? options.lines : go_command.multipv, 1, max_lines );
+
+			if ( lines != desired_multipv )
 				options_dirty = true;
 
 			desired_fen		= std::move( go_command.fen );
-			desired_multipv = go_command.multipv;
+			desired_multipv = lines;
 		}
 
 		if ( halt && !have_go )
@@ -520,7 +590,7 @@ auto lucky::engine_t::reader_main( ) -> void
 		send_options( opt, lines );
 
 		const std::lock_guard lock( gate );
-		applied_multipv = std::clamp( lines, 1, 64 );
+		applied_multipv = std::clamp( lines, 1, max_lines );
 		options_dirty	= false;
 	}
 
@@ -677,7 +747,7 @@ auto lucky::engine_t::start( ) -> bool
 	this->options  = next;
 	options_dirty  = true;
 	desired_fen.clear( );
-	desired_multipv = std::clamp( next.lines, 1, 4 );
+	desired_multipv = std::clamp( next.lines, 1, max_lines );
 	applied_multipv = 0;
 	applied_net.clear( );
 	searching	  = false;
@@ -740,10 +810,12 @@ auto lucky::engine_t::set_options( ) -> void
 {
 	auto next = config_t::instance( ).get( );
 	if ( next.stockfish.empty( ) )
-		next.stockfish = ( config_t::instance( ).directory( ) / "stockfish.exe" ).string( );
+		next.stockfish = ( config_t::instance( ).directory( ) / "engines" / "stockfish.exe" ).string( );
 
 	const std::lock_guard lock( gate );
-	this->options = next;
+	this->options	= next;
+	desired_multipv = std::clamp( next.lines, 1, max_lines );
+
 	if ( !handshake_ok )
 		return;
 
@@ -807,7 +879,7 @@ auto lucky::engine_t::submit( std::string fen, const int legal_moves, const bool
 		return;
 	}
 
-	const auto lines = std::clamp( options.lines, 1, 4 );
+	const auto lines = std::clamp( options.lines, 1, max_lines );
 	if ( fen != desired_fen || lines != desired_multipv || force )
 		done_valid = false;
 

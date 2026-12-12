@@ -13,7 +13,6 @@ namespace lucky
 	{
 		bool select_board	 = false;
 		bool engine_changed	 = false;
-		bool browse_engine	 = false;
 		bool learn			 = false;
 		bool resync			 = false;
 		bool suggest		 = false;
@@ -49,9 +48,6 @@ namespace lucky
 		void* preview	   = nullptr;
 		int preview_width  = 0;
 		int preview_height = 0;
-
-		char* engine_path	 = nullptr;
-		int engine_path_size = 0;
 	};
 
 	inline auto analysis_current( const view_t& view, const analysis_t* item ) -> bool
@@ -61,7 +57,7 @@ namespace lucky
 
 	inline auto shown_analysis( const view_t& view ) -> const analysis_t*
 	{
-		auto ready = 4;
+		auto ready = 1;
 
 		if ( view.config != nullptr && view.config->depth_limit > 0 && view.config->depth_limit < ready )
 			ready = view.config->depth_limit;

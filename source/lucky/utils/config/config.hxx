@@ -7,10 +7,20 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace lucky
 {
 	inline constexpr std::string_view default_net = "nn-1a298aa575a0.nnue";
+	inline constexpr int max_lines				= 16;
+
+	struct engine_profile_t
+	{
+		std::string name;
+		int elo	   = 3190;
+		bool uncapped = true;
+		std::string net;
+	};
 
 	struct settings_t
 	{
@@ -18,7 +28,9 @@ namespace lucky
 		bool uncapped	   = true;
 		int movetime_ms	   = 200;
 		int depth_limit	   = 0;
+		int node_limit	   = 0;
 		int move_overhead  = 10;
+		int arrow_opacity  = 100;
 		bool keep_thinking = true;
 		int humanization   = 0;
 		int threads		   = 4;
@@ -45,7 +57,9 @@ namespace lucky
 		std::string window_process;
 		std::string stockfish;
 		std::string net;
+		std::string lc0_net;
 		std::string engine = "stockfish";
+		std::vector< engine_profile_t > profiles;
 
 		std::array< int, 4 > color_green { 78, 214, 96, 245 };
 		std::array< int, 4 > color_yellow { 232, 198, 64, 230 };
@@ -61,7 +75,7 @@ namespace lucky
 		auto save( ) const -> void;
 
 		auto get( ) const -> settings_t;
-		auto update( const settings_t& next ) -> void;
+		auto update( settings_t& next ) -> void;
 
 		auto directory( ) const -> std::filesystem::path;
 
@@ -71,4 +85,9 @@ namespace lucky
 
 		mutable std::mutex gate;
 	};
+
+	auto store_profile( settings_t& settings ) -> void;
+	auto load_profile( settings_t& settings ) -> bool;
+	auto select_engine( settings_t& settings, std::string name ) -> void;
+	auto sync_lc0_rating( settings_t& settings ) -> void;
 }

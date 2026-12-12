@@ -12,12 +12,22 @@
 #include <spdlog/spdlog.h>
 
 #include <Windows.h>
-#include <commdlg.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <string>
 #include <vector>
+
+static auto submit_position( lucky::engine_t& engine ) -> void
+{
+	auto& tracker = lucky::tracker_t::instance( );
+
+	if ( tracker.fen.empty( ) )
+		return;
+
+	engine.submit( tracker.fen, tracker.legal_count( ) );
+}
 
 static auto key_hit( const int key, bool& down ) -> bool
 {
@@ -34,14 +44,17 @@ auto lucky::session_t::run( void* instance ) -> int
 
 	const auto directory = config.directory( );
 	auto settings		 = config.get( );
-	const auto resolved	 = settings.stockfish.empty( ) ? ( directory / "stockfish.exe" ).string( ) : settings.stockfish;
+	const auto resolved	 = ( directory / "engines" / "stockfish.exe" ).string( );
 
 	auto& engine = engine_t::instance( );
 
 	if ( !engine.start( ) )
 		spdlog::error( "{}", engine.snapshot( ).status );
 	else
+	{
 		spdlog::info( "engine ready at {}", resolved );
+		submit_position( engine );
+	}
 
 	auto& renderer = renderer_t::instance( );
 
@@ -89,35 +102,21 @@ auto lucky::session_t::run( void* instance ) -> int
 
 	analysis_t held { };
 	analysis_t finished { };
-	std::uint64_t last_frame = 0;
-	char path_text[ 520 ] { };
-	std::snprintf( path_text, sizeof( path_text ), "%s", resolved.c_str( ) );
-	std::vector< std::uint8_t > pixels;
-	auto pixel_width  = 0;
-	auto pixel_height = 0;
-	auto insert_down  = ( GetAsyncKeyState( VK_INSERT ) & 0x8000 ) != 0;
+	auto held_lines = 0;
+	auto insert_down = ( GetAsyncKeyState( VK_INSERT ) & 0x8000 ) != 0;
 	auto home_down	  = ( GetAsyncKeyState( VK_HOME ) & 0x8000 ) != 0;
 
 	while ( renderer.begin_frame( ) )
 	{
 		const auto insert = key_hit( VK_INSERT, insert_down );
 		const auto home	  = key_hit( VK_HOME, home_down );
-		const auto frame  = vision_t::instance( ).frame( );
-
-		if ( frame.frame != last_frame && !frame.bgra.empty( ) )
-		{
-			pixels		 = frame.bgra;
-			pixel_width	 = frame.width;
-			pixel_height = frame.height;
-			last_frame	 = frame.frame;
-			renderer.update_preview( pixels.data( ), pixel_width, pixel_height );
-		}
+		const auto frame = vision_t::instance( ).frame( );
 
 		const auto snap = engine.snapshot( );
 
 		if ( engine_retry( snap.status ) )
 		{
-			const auto path = settings.stockfish.empty( ) ? resolved : settings.stockfish;
+			const auto path = resolved;
 
 			if ( !engine.recover( ) )
 			{
@@ -136,14 +135,21 @@ auto lucky::session_t::run( void* instance ) -> int
 			}
 		}
 
+		const auto asked = std::clamp( settings.lines, 1, max_lines );
+
 		if ( snap.line_count > 0 )
 		{
 			const auto new_position = held.fen != snap.fen;
-			const auto fuller		= snap.line_count >= held.line_count && snap.depth >= held.depth;
+			const auto deeper		= snap.depth > held.depth;
+			const auto grew			= snap.depth == held.depth && snap.line_count > held.line_count;
+			const auto recount		= asked != held_lines && snap.search != held.search && ( snap.line_count >= asked || snap.depth >= held.depth );
 			const auto complete		= !snap.searching && snap.search != 0 && snap.search != held.search;
 
-			if ( new_position || fuller || complete )
-				held = snap;
+			if ( new_position || deeper || grew || recount || complete )
+			{
+				held	   = snap;
+				held_lines = asked;
+			}
 		}
 
 		if ( snap.line_count > 0 && !snap.searching && snap.search != 0 && snap.search != finished.search )
@@ -170,8 +176,7 @@ auto lucky::session_t::run( void* instance ) -> int
 		view.preview		  = renderer.preview( );
 		view.preview_width	  = renderer.preview_width( );
 		view.preview_height	  = renderer.preview_height( );
-		view.engine_path	  = path_text;
-		view.engine_path_size = static_cast< int >( sizeof( path_text ) );
+
 
 		actions_t actions;
 
@@ -282,42 +287,17 @@ auto lucky::session_t::run( void* instance ) -> int
 			continue;
 		}
 
-		if ( actions.browse_engine )
-		{
-			wchar_t file[ 1024 ] { };
-			const auto current = std::filesystem::path( path_text ).wstring( );
-
-			if ( current.size( ) < std::size( file ) )
-				wcscpy_s( file, current.c_str( ) );
-
-			OPENFILENAMEW dialog { };
-			dialog.lStructSize = sizeof( dialog );
-			dialog.hwndOwner   = static_cast< HWND >( renderer.hwnd( ) );
-			dialog.lpstrFilter = L"Programs\0*.exe\0All files\0*.*\0";
-			dialog.lpstrFile   = file;
-			dialog.nMaxFile	   = static_cast< DWORD >( std::size( file ) );
-			dialog.Flags	   = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-			dialog.lpstrTitle  = L"Stockfish";
-
-			if ( GetOpenFileNameW( &dialog ) != FALSE )
-			{
-				settings.stockfish = std::filesystem::path( file ).string( );
-				std::snprintf( path_text, sizeof( path_text ), "%s", settings.stockfish.c_str( ) );
-				actions.path_changed = true;
-			}
-		}
-
 		if ( actions.path_changed || actions.engine_changed )
 		{
-			if ( actions.path_changed )
-				settings.stockfish = path_text;
-
 			config.update( settings );
 
 			if ( !engine.start( ) )
 				spdlog::error( "{}", engine.snapshot( ).status );
 			else
+			{
 				spdlog::info( "engine ready at {}", settings.engine );
+				submit_position( engine );
+			}
 
 			actions.save = true;
 		}

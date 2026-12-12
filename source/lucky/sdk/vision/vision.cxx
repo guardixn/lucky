@@ -346,19 +346,36 @@ auto lucky::vision_t::watched( ) const -> void*
 auto lucky::vision_t::frame( ) const -> frame_t
 {
 	const std::lock_guard lock( gate );
-	return published;
+	frame_t copy;
+	copy.width			 = published.width;
+	copy.height			 = published.height;
+	copy.frame			 = published.frame;
+	copy.squares		 = published.squares;
+	copy.gaps			 = published.gaps;
+	copy.confidence		 = published.confidence;
+	copy.stable			 = published.stable;
+	copy.recognized		 = published.recognized;
+	copy.templates_ready = published.templates_ready;
+	copy.synced			 = published.synced;
+	copy.white_to_move	 = published.white_to_move;
+	copy.white_at_bottom = published.white_at_bottom;
+	copy.fen			 = published.fen;
+	copy.note			 = published.note;
+	copy.suggest		 = published.suggest;
+	copy.played			 = published.played;
+	return copy;
 }
 
 auto lucky::vision_t::loop( ) -> void
 {
-	const auto pieces = config_t::instance( ).directory( ) / "pieces";
+	const auto root = config_t::instance( ).directory( );
 
 	auto& templates = templates_t::instance( );
-	if ( templates.load( pieces ) )
-		spdlog::info( "loaded piece set from {}", pieces.string( ) );
+	if ( templates.load( root ) )
+		spdlog::info( "loaded piece set from {}", root.string( ) );
 
 	auto& net = net_t::instance( );
-	if ( !net.load( pieces / "piece_classifier.onnx" ) )
+	if ( !net.load( root / "piece_classifier.onnx" ) )
 		spdlog::info( "piece net missing, using templates" );
 
 	auto& tracker = tracker_t::instance( );
@@ -526,7 +543,7 @@ auto lucky::vision_t::loop( ) -> void
 				auto side = config.white_at_bottom;
 				std::string error;
 
-				if ( templates.learn_opening( scratch.data( ), local.width, local.height, side, error ) && templates.save( pieces ) )
+				if ( templates.learn_opening( scratch.data( ), local.width, local.height, side, error ) && templates.save( root ) )
 				{
 					tracker.reset_start( );
 					submit_ours( engine, tracker, side, told_opponent );
@@ -709,7 +726,7 @@ auto lucky::vision_t::loop( ) -> void
 
 			local.white_at_bottom = orient;
 
-			if ( absorb_now && fresh && matched.ok && templates.absorb( scratch.data( ), local.width, local.height, matched.squares, orient ) && templates.save( pieces ) )
+			if ( absorb_now && fresh && matched.ok && templates.absorb( scratch.data( ), local.width, local.height, matched.squares, orient ) && templates.save( root ) )
 			{
 				local.note = orient ? "learned this position, you are white" : "learned this position, you are black";
 				spdlog::info( "learned mid-game position" );

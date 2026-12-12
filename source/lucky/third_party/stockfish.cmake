@@ -52,11 +52,17 @@ target_link_options(stockfish PRIVATE
     /STACK:8388608
 )
 
-set_target_properties(stockfish PROPERTIES OUTPUT_NAME "stockfish")
+set_target_properties(stockfish PROPERTIES
+    OUTPUT_NAME "stockfish"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/engines"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/engines"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/engines"
+    PDB_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/engines"
+)
 
 add_custom_command(TARGET stockfish POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${lucky_net_dir}"
-        "$<TARGET_FILE_DIR:stockfish>/nnue"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/engines/networks"
     VERBATIM
 )

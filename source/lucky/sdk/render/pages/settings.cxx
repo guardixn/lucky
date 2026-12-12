@@ -27,6 +27,21 @@ static constexpr elo_preset_t elo_presets[] = {
 	{ "1320", 1320, false },
 };
 
+struct lc0_preset_t
+{
+	const char* label = "";
+	int elo			  = 0;
+	bool uncapped	  = false;
+	const char* net	  = "";
+};
+
+static constexpr lc0_preset_t lc0_presets[] = {
+	{ "Full strength", 3190, true, "" },
+	{ "1900", 1900, false, "maia-1900.pb.gz" },
+	{ "1500", 1500, false, "maia-1500.pb.gz" },
+	{ "1100", 1100, false, "maia-1100.pb.gz" },
+};
+
 static auto nnue_file( const std::filesystem::path& path ) -> bool
 {
 	auto extension = path.extension( ).string( );
@@ -40,11 +55,42 @@ static auto nnue_file( const std::filesystem::path& path ) -> bool
 	return extension == ".nnue";
 }
 
+static auto list_weight_files( ) -> std::vector< std::string >
+{
+	std::vector< std::string > names;
+	std::error_code error;
+	const auto folder = lucky::config_t::instance( ).directory( ) / "engines" / "networks";
+	std::filesystem::create_directories( folder, error );
+
+	for ( auto& entry : std::filesystem::directory_iterator( folder, error ) )
+	{
+		if ( error || !entry.is_regular_file( ) )
+			continue;
+
+		auto name = entry.path( ).filename( ).string( );
+		auto lower = name;
+
+		for ( auto& ch : lower )
+		{
+			if ( ch >= 'A' && ch <= 'Z' )
+				ch = static_cast< char >( ch - 'A' + 'a' );
+		}
+
+		if ( lower.size( ) < 6 || lower.substr( lower.size( ) - 6 ) != ".pb.gz" )
+			continue;
+
+		names.push_back( name );
+	}
+
+	std::sort( names.begin( ), names.end( ) );
+	return names;
+}
+
 static auto list_nets( const std::string& selected ) -> std::vector< std::string >
 {
 	std::vector< std::string > names;
 	std::error_code error;
-	const auto folder = lucky::config_t::instance( ).directory( ) / "nnue";
+	const auto folder = lucky::config_t::instance( ).directory( ) / "engines" / "networks";
 	std::filesystem::create_directories( folder, error );
 
 	for ( auto& entry : std::filesystem::directory_iterator( folder, error ) )
@@ -113,69 +159,140 @@ static auto draw_lines( lucky::view_t& view ) -> void
 
 static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> void
 {
-	auto& config		= *view.config;
-	const char* kinds[] = { "Stockfish", "Lc0", "Maia" };
-	auto kind			= 0;
+	auto& config = *view.config;
+	std::vector< std::string > kinds { "stockfish", "lc0", "obsidian", "plentychess", "berserk", "caissa" };
+	std::error_code error;
+	const auto folder = lucky::config_t::instance( ).directory( ) / "engines";
 
-	if ( config.engine == "lc0" )
-		kind = 1;
-	else if ( config.engine == "maia" )
-		kind = 2;
-
-	if ( ImGui::BeginCombo( "Engine##kind", kinds[ kind ] ) )
+	for ( auto& entry : std::filesystem::directory_iterator( folder, error ) )
 	{
-		for ( auto index = 0; index < 3; ++index )
+		if ( error || !entry.is_regular_file( ) )
+			continue;
+
+		auto name = entry.path( ).filename( ).string( );
+
+		if ( name.size( ) < 5 )
+			continue;
+
+		auto tail = name.substr( name.size( ) - 4 );
+
+		for ( auto& ch : tail )
 		{
-			if ( ImGui::Selectable( kinds[ index ], index == kind ) )
+			if ( ch >= 'A' && ch <= 'Z' )
+				ch = static_cast< char >( ch - 'A' + 'a' );
+		}
+
+		if ( tail != ".exe" )
+			continue;
+
+		auto stem = name.substr( 0, name.size( ) - 4 );
+
+		for ( auto& ch : stem )
+		{
+			if ( ch >= 'A' && ch <= 'Z' )
+				ch = static_cast< char >( ch - 'A' + 'a' );
+		}
+
+		auto known = false;
+
+		for ( auto& kind_name : kinds )
+		{
+			if ( kind_name == stem )
+				known = true;
+		}
+
+		if ( known || stem == "maia" )
+			continue;
+
+		kinds.push_back( stem );
+	}
+
+	if ( config.engine == "maia" )
+		config.engine = "lc0";
+
+	auto kind = 0;
+
+	for ( auto index = 0; index < static_cast< int >( kinds.size( ) ); ++index )
+	{
+		if ( kinds[ static_cast< std::size_t >( index ) ] == config.engine )
+			kind = index;
+	}
+
+	if ( ImGui::BeginCombo( "Engine##kind", kinds[ static_cast< std::size_t >( kind ) ].c_str( ) ) )
+	{
+		for ( auto index = 0; index < static_cast< int >( kinds.size( ) ); ++index )
+		{
+			const auto& name = kinds[ static_cast< std::size_t >( index ) ];
+
+			if ( ImGui::Selectable( name.c_str( ), index == kind ) )
 			{
-				config.engine			= index == 1 ? "lc0" : index == 2 ? "maia" : "stockfish";
-				actions.engine_changed	= true;
+				lucky::select_engine( config, name );
+				actions.engine_changed = true;
 			}
 		}
 
 		ImGui::EndCombo( );
 	}
 
-	if ( config.engine == "lc0" )
-		ImGui::TextUnformatted( "engines/lc0.exe" );
-	else if ( config.engine == "maia" )
-		ImGui::TextUnformatted( "engines/maia.exe" );
-
 	const auto* rating = "Custom";
+	const auto lc0	  = config.engine == "lc0";
 
-	for ( auto& preset : elo_presets )
+	if ( lc0 )
 	{
-		if ( preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo ) )
-			rating = preset.label;
+		for ( auto& preset : lc0_presets )
+		{
+			if ( preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo ) )
+				rating = preset.label;
+		}
+	}
+	else
+	{
+		for ( auto& preset : elo_presets )
+		{
+			if ( preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo ) )
+				rating = preset.label;
+		}
 	}
 
 	if ( ImGui::BeginCombo( "Rating", rating ) )
 	{
-		for ( auto& preset : elo_presets )
+		if ( lc0 )
 		{
-			const auto selected = preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo );
-
-			if ( ImGui::Selectable( preset.label, selected ) )
+			for ( auto& preset : lc0_presets )
 			{
-				config.elo				= preset.elo;
-				config.uncapped			= preset.uncapped;
-				actions.options_changed = true;
+				const auto selected = preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo );
+
+				if ( ImGui::Selectable( preset.label, selected ) )
+				{
+					const auto previous = config.lc0_net;
+					config.elo			= preset.elo;
+					config.uncapped		= preset.uncapped;
+					config.lc0_net		= preset.net;
+
+					if ( config.lc0_net != previous )
+						actions.engine_changed = true;
+					else
+						actions.options_changed = true;
+				}
+			}
+		}
+		else
+		{
+			for ( auto& preset : elo_presets )
+			{
+				const auto selected = preset.uncapped == config.uncapped && ( preset.uncapped || preset.elo == config.elo );
+
+				if ( ImGui::Selectable( preset.label, selected ) )
+				{
+					config.elo				= preset.elo;
+					config.uncapped			= preset.uncapped;
+					actions.options_changed = true;
+				}
 			}
 		}
 
 		ImGui::EndCombo( );
 	}
-
-	ImGui::BeginDisabled( config.uncapped );
-	ImGui::SliderInt( "Strength", &config.elo, 1320, 3190 );
-
-	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
-		actions.options_changed = true;
-
-	ImGui::EndDisabled( );
-
-	if ( ImGui::Checkbox( "Full strength", &config.uncapped ) )
-		actions.options_changed = true;
 
 	ImGui::SliderInt( "Humanization", &config.humanization, 0, 100 );
 
@@ -195,12 +312,17 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
 
+	ImGui::SliderInt( "Nodes", &config.node_limit, 0, 5000000 );
+
+	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
+		actions.options_changed = true;
+
 	ImGui::SliderInt( "Move overhead ms", &config.move_overhead, 0, 300 );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
 
-	ImGui::SliderInt( "Lines", &config.lines, 1, 4 );
+	ImGui::SliderInt( "Lines", &config.lines, 1, lucky::max_lines );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
@@ -237,16 +359,45 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 		ImGui::EndChild( );
 	}
 
-	if ( config.engine == "stockfish" && view.engine_path != nullptr )
+	if ( config.engine == "lc0" )
 	{
-		ImGui::InputText( "Path", view.engine_path, static_cast< std::size_t >( view.engine_path_size ) );
+		const auto weights = list_weight_files( );
+		const auto picked  = config.lc0_net.empty( ) ? std::string( "default" ) : config.lc0_net;
 
-		if ( ImGui::IsItemDeactivatedAfterEdit( ) )
-			actions.path_changed = true;
+		ImGui::TextUnformatted( "Network" );
+
+		if ( ImGui::BeginChild( "##weights", ImVec2( 0.f, 72.f ), true ) )
+		{
+			if ( ImGui::Selectable( "default", config.lc0_net.empty( ) ) )
+			{
+				const auto previous = config.lc0_net;
+				config.lc0_net		= { };
+				lucky::sync_lc0_rating( config );
+
+				if ( config.lc0_net != previous )
+					actions.engine_changed = true;
+				else
+					actions.options_changed = true;
+			}
+
+			for ( auto& name : weights )
+			{
+				if ( ImGui::Selectable( name.c_str( ), name == picked ) )
+				{
+					const auto previous = config.lc0_net;
+					config.lc0_net		= name;
+					lucky::sync_lc0_rating( config );
+
+					if ( config.lc0_net != previous )
+						actions.engine_changed = true;
+					else
+						actions.options_changed = true;
+				}
+			}
+		}
+
+		ImGui::EndChild( );
 	}
-
-	if ( ImGui::Button( "Browse engine" ) )
-		actions.browse_engine = true;
 }
 
 static auto draw_board( lucky::view_t& view, lucky::actions_t& actions ) -> void
@@ -293,13 +444,8 @@ static auto draw_board( lucky::view_t& view, lucky::actions_t& actions ) -> void
 
 	if ( !view.suggest.empty( ) )
 		ImGui::TextWrapped( "%s", view.suggest.c_str( ) );
-}
 
-static auto draw_overlay( lucky::view_t& view, lucky::actions_t& actions ) -> void
-{
-	auto& config = *view.config;
-
-	if ( ImGui::Checkbox( "Show reply", &config.show_reply ) )
+	if ( ImGui::Checkbox( "Opponent guess", &config.show_reply ) )
 		actions.save = true;
 
 	if ( ImGui::Checkbox( "Final result only", &config.final_only ) )
@@ -310,6 +456,11 @@ static auto draw_overlay( lucky::view_t& view, lucky::actions_t& actions ) -> vo
 		actions.topmost_changed = true;
 		actions.save			= true;
 	}
+
+	ImGui::SliderInt( "Arrow opacity", &config.arrow_opacity, 20, 100 );
+
+	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
+		actions.save = true;
 }
 
 static auto edit_color( const char* label, std::array< int, 4 >& color, lucky::actions_t& actions ) -> void
@@ -358,15 +509,9 @@ auto lucky::draw_settings( view_t& view, actions_t& actions ) -> void
 			ImGui::EndTabItem( );
 		}
 
-		if ( ImGui::BeginTabItem( "Board" ) )
+		if ( ImGui::BeginTabItem( "Display" ) )
 		{
 			draw_board( view, actions );
-			ImGui::EndTabItem( );
-		}
-
-		if ( ImGui::BeginTabItem( "Overlay" ) )
-		{
-			draw_overlay( view, actions );
 			ImGui::EndTabItem( );
 		}
 

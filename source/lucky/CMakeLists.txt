@@ -29,18 +29,20 @@ set_target_properties(lucky PROPERTIES OUTPUT_NAME "lucky")
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/third_party/stockfish.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/third_party/lc0.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/third_party/engines.cmake")
 add_dependencies(lucky stockfish)
 add_dependencies(lucky lc0)
+add_dependencies(lucky berserk)
+add_dependencies(lucky obsidian)
+add_dependencies(lucky plentychess)
+add_dependencies(lucky caissa)
 
 add_custom_command(TARGET lucky POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_FILE_DIR:lucky>/engines/networks"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${lucky_net_dir}"
-        "$<TARGET_FILE_DIR:lucky>/nnue"
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:lucky>/engines"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:stockfish>"
-        "$<TARGET_FILE_DIR:lucky>/engines/stockfish.exe"
+        "$<TARGET_FILE_DIR:lucky>/engines/networks"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${lc0_exe}"
         "$<TARGET_FILE_DIR:lucky>/engines/lc0.exe"
