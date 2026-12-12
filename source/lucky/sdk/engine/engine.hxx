@@ -36,10 +36,10 @@ namespace lucky
 
 	inline auto player_uci( const ranked_move_t& move, const bool your_turn ) -> std::string_view
 	{
-		if ( your_turn )
-			return move.uci;
+		if ( !your_turn )
+			return { };
 
-		return move.reply;
+		return move.uci;
 	}
 
 	struct analysis_t

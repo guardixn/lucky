@@ -481,6 +481,22 @@ auto lucky::tracker_t::follow( const std::array< char, 64 >& squares ) -> bool
 		moved_at  = std::chrono::steady_clock::now( );
 
 		remember( );
+		auto label = uci;
+
+		try
+		{
+			label = chess::uci::moveToSan( board, move );
+		}
+		catch ( const std::exception& )
+		{
+			label = uci;
+		}
+
+		played.push_back( label );
+
+		if ( played.size( ) > 160 )
+			played.erase( played.begin( ) );
+
 		board.makeMove( move );
 
 		spdlog::info( "move {}", uci );
@@ -538,13 +554,34 @@ auto lucky::tracker_t::follow( const std::array< char, 64 >& squares ) -> bool
 	moved_at  = std::chrono::steady_clock::now( );
 
 	remember( );
+	auto first_label = chess::uci::moveToUci( best.first );
+
+	try
+	{
+		first_label = chess::uci::moveToSan( board, best.first );
+	}
+	catch ( const std::exception& )
+	{
+	}
+
+	played.push_back( first_label );
 	board.makeMove( best.first );
 
 	if ( best.pair )
 	{
 		fen		= board.getFen( );
 		current = squares_of( board );
+		auto second_label = chess::uci::moveToUci( best.second );
 
+		try
+		{
+			second_label = chess::uci::moveToSan( board, best.second );
+		}
+		catch ( const std::exception& )
+		{
+		}
+
+		played.push_back( second_label );
 		remember( );
 		board.makeMove( best.second );
 
@@ -552,6 +589,9 @@ auto lucky::tracker_t::follow( const std::array< char, 64 >& squares ) -> bool
 	}
 	else
 		spdlog::info( "move {}", chess::uci::moveToUci( best.first ) );
+
+	if ( played.size( ) > 160 )
+		played.erase( played.begin( ), played.end( ) - 160 );
 
 	fen		= board.getFen( );
 	current = squares_of( board );
@@ -568,7 +608,9 @@ auto lucky::tracker_t::reset_start( ) -> void
 	past_count	 = 0;
 	held_set	 = false;
 	held_repeats = 0;
+	held_changed = 0;
 	have_skip	 = false;
+	played.clear( );
 }
 
 auto lucky::tracker_t::resync( const std::array< char, 64 >& squares, const bool white_to_move ) -> bool
@@ -595,7 +637,9 @@ auto lucky::tracker_t::resync( const std::array< char, 64 >& squares, const bool
 	past_count	 = 0;
 	held_set	 = false;
 	held_repeats = 0;
+	held_changed = 0;
 	have_skip	 = false;
+	played.clear( );
 	return true;
 }
 
@@ -660,6 +704,7 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 		{
 			held_set	 = false;
 			held_repeats = 0;
+			held_changed = 0;
 
 			if ( note == "holding the last position" )
 				note = "synced";
@@ -677,11 +722,15 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 		{
 			++held_repeats;
 
-			if ( held_repeats >= 6 && playable( squares ) && adopt( squares, !white_to_move( ) ) )
+			if ( held_repeats >= 6 && held_changed >= 2 && playable( squares ) )
 			{
+				held_set	 = false;
 				held_repeats = 0;
-				spdlog::info( "caught up" );
-				return true;
+				held_changed = 0;
+				sync		 = sync_state::unsynced;
+				note		 = "resynchronising";
+				spdlog::info( "release hold" );
+				return false;
 			}
 
 			note = "holding the last position";
@@ -714,6 +763,9 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 			held_set  = false;
 			moved_at  = std::chrono::steady_clock::now( );
 
+			if ( !played.empty( ) )
+				played.pop_back( );
+
 			spdlog::info( "undo" );
 			return true;
 		}
@@ -724,6 +776,7 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 		held		 = squares;
 		held_set	 = true;
 		held_repeats = 1;
+		held_changed = changed;
 		note		 = "holding the last position";
 		return false;
 	}

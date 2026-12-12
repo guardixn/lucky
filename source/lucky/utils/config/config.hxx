@@ -2,6 +2,7 @@
 
 #include <utils/singleton/singleton.hxx>
 
+#include <array>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -19,6 +20,7 @@ namespace lucky
 		int depth_limit	   = 0;
 		int move_overhead  = 10;
 		bool keep_thinking = true;
+		int humanization   = 0;
 		int threads		   = 4;
 		int hash_mb		   = 128;
 		int lines		   = 4;
@@ -43,6 +45,12 @@ namespace lucky
 		std::string window_process;
 		std::string stockfish;
 		std::string net;
+		std::string engine = "stockfish";
+
+		std::array< int, 4 > color_green { 78, 214, 96, 245 };
+		std::array< int, 4 > color_yellow { 232, 198, 64, 230 };
+		std::array< int, 4 > color_orange { 232, 142, 52, 210 };
+		std::array< int, 4 > color_blue { 64, 176, 232, 200 };
 	};
 
 	class config_t : public singleton_t< config_t >

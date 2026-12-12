@@ -4,3 +4,6 @@
 [submodule "source/lucky/third_party/chess-library"]
 	path = source/lucky/third_party/chess-library
 	url = https://github.com/Disservin/chess-library.git
+[submodule "source/lucky/third_party/lc0"]
+	path = source/lucky/third_party/lc0
+	url = https://github.com/LeelaChessZero/lc0.git

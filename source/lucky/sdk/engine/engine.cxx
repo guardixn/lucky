@@ -115,30 +115,84 @@ auto lucky::engine_t::wait_for( const std::string_view token, const std::uint32_
 	}
 }
 
+static auto engine_file( const lucky::settings_t& opt ) -> std::filesystem::path
+{
+	const auto directory = lucky::config_t::instance( ).directory( );
+
+	const auto engines = directory / "engines";
+
+	if ( opt.engine == "lc0" )
+		return engines / "lc0.exe";
+
+	if ( opt.engine == "maia" )
+	{
+		std::error_code error;
+		const auto maia = engines / "maia.exe";
+
+		if ( std::filesystem::exists( maia, error ) )
+			return maia;
+
+		return engines / "lc0.exe";
+	}
+
+	if ( !opt.stockfish.empty( ) )
+		return opt.stockfish;
+
+	std::error_code bundled_error;
+	const auto bundled = engines / "stockfish.exe";
+
+	if ( std::filesystem::exists( bundled, bundled_error ) )
+		return bundled;
+
+	return directory / "stockfish.exe";
+}
+
 auto lucky::engine_t::send_options( const settings_t& opt, const int lines ) -> void
 {
 	const auto elo	   = std::clamp( opt.elo, 1320, 3190 );
 	const auto threads = std::clamp( opt.threads, 1, 128 );
 	const auto hash	   = std::clamp( opt.hash_mb, 1, 4096 );
 	const auto multipv = std::clamp( lines, 1, 4 );
-	const auto file	   = opt.net.empty( ) ? std::string( default_net ) : opt.net;
-	const auto net	   = std::filesystem::path( file ).has_parent_path( ) ? file : std::string( "nnue/" ) + file;
+	const auto human   = std::clamp( opt.humanization, 0, 100 );
 
-	if ( opt.uncapped )
+	write_line( "setoption name Threads value " + std::to_string( threads ) );
+	write_line( "setoption name MultiPV value " + std::to_string( multipv ) );
+
+	if ( opt.engine == "lc0" || opt.engine == "maia" )
+	{
+		if ( !opt.net.empty( ) )
+			write_line( "setoption name WeightsFile value " + opt.net );
+
+		return;
+	}
+
+	const auto file = opt.net.empty( ) ? std::string( default_net ) : opt.net;
+	const auto net	= std::filesystem::path( file ).has_parent_path( ) ? file : std::string( "nnue/" ) + file;
+
+	if ( opt.uncapped && human <= 0 )
 	{
 		write_line( "setoption name UCI_LimitStrength value false" );
 		write_line( "setoption name Skill Level value 20" );
 	}
+	else if ( human > 0 && opt.uncapped )
+	{
+		const auto skill = std::clamp( 20 - human / 5, 0, 20 );
+		write_line( "setoption name UCI_LimitStrength value false" );
+		write_line( "setoption name Skill Level value " + std::to_string( skill ) );
+	}
 	else
 	{
+		auto rated = elo;
+
+		if ( human > 0 )
+			rated = elo - ( elo - 1320 ) * human / 100;
+
 		write_line( "setoption name UCI_LimitStrength value true" );
-		write_line( "setoption name UCI_Elo value " + std::to_string( elo ) );
+		write_line( "setoption name UCI_Elo value " + std::to_string( std::clamp( rated, 1320, 3190 ) ) );
 	}
 
-	write_line( "setoption name Threads value " + std::to_string( threads ) );
 	write_line( "setoption name Hash value " + std::to_string( hash ) );
 	write_line( "setoption name Move Overhead value " + std::to_string( std::clamp( opt.move_overhead, 0, 500 ) ) );
-	write_line( "setoption name MultiPV value " + std::to_string( multipv ) );
 
 	if ( net != applied_net )
 	{
@@ -548,10 +602,7 @@ auto lucky::engine_t::start( ) -> bool
 {
 	stop( );
 	auto next = config_t::instance( ).get( );
-	if ( next.stockfish.empty( ) )
-		next.stockfish = ( config_t::instance( ).directory( ) / "stockfish.exe" ).string( );
-
-	const std::filesystem::path path( next.stockfish );
+	const auto path = engine_file( next );
 	std::error_code error;
 	const auto full = std::filesystem::absolute( path, error );
 	if ( error || !std::filesystem::exists( full ) )

@@ -158,8 +158,12 @@ auto lucky::session_t::run( void* instance ) -> int
 		view.final_only		  = settings.final_only;
 		view.note			  = frame.note.empty( ) ? snap.status : frame.note;
 		view.fen			  = frame.fen;
+		view.played			  = frame.played;
 		view.suggest		  = frame.suggest;
 		view.confidence		  = frame.confidence;
+		view.squares		  = frame.squares;
+		view.gaps			  = frame.gaps;
+		view.white_at_bottom  = frame.white_at_bottom;
 		view.stable			  = frame.stable;
 		view.synced			  = frame.synced;
 		view.templates_ready  = frame.templates_ready;
@@ -303,15 +307,17 @@ auto lucky::session_t::run( void* instance ) -> int
 			}
 		}
 
-		if ( actions.path_changed )
+		if ( actions.path_changed || actions.engine_changed )
 		{
-			settings.stockfish = path_text;
+			if ( actions.path_changed )
+				settings.stockfish = path_text;
+
 			config.update( settings );
 
 			if ( !engine.start( ) )
 				spdlog::error( "{}", engine.snapshot( ).status );
 			else
-				spdlog::info( "engine ready at {}", settings.stockfish );
+				spdlog::info( "engine ready at {}", settings.engine );
 
 			actions.save = true;
 		}

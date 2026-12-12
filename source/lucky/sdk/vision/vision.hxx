@@ -20,6 +20,7 @@ namespace lucky
 		std::uint64_t frame = 0;
 
 		std::array< char, 64 > squares { };
+		std::array< float, 64 > gaps { };
 		float confidence	 = 0.f;
 		bool stable			 = false;
 		bool recognized		 = false;
@@ -32,6 +33,7 @@ namespace lucky
 		std::string fen;
 		std::string note;
 		std::string suggest;
+		std::vector< std::string > played;
 	};
 
 	class vision_t : public singleton_t< vision_t >

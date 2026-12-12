@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -96,7 +97,6 @@ static auto draw_lines( lucky::view_t& view ) -> void
 	}
 
 	ImGui::Text( "confidence %.2f  %s  %s", view.confidence, view.stable ? "stable" : "unstable", view.synced ? "synced" : "not synced" );
-	lucky::draw_moves( view );
 
 	if ( !view.fen.empty( ) )
 	{
@@ -109,19 +109,38 @@ static auto draw_lines( lucky::view_t& view ) -> void
 		if ( ImGui::Button( "Copy FEN" ) )
 			ImGui::SetClipboardText( view.fen.c_str( ) );
 	}
-
-	if ( view.preview != nullptr && view.preview_width > 0 && view.preview_height > 0 )
-	{
-		const auto max_side = 300.f;
-		const auto scale	= max_side / static_cast< float >( std::max( view.preview_width, view.preview_height ) );
-		const ImVec2 size( static_cast< float >( view.preview_width ) * scale, static_cast< float >( view.preview_height ) * scale );
-		ImGui::Image( ( ImTextureID )( intptr_t )view.preview, size );
-	}
 }
 
 static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> void
 {
-	auto& config	   = *view.config;
+	auto& config		= *view.config;
+	const char* kinds[] = { "Stockfish", "Lc0", "Maia" };
+	auto kind			= 0;
+
+	if ( config.engine == "lc0" )
+		kind = 1;
+	else if ( config.engine == "maia" )
+		kind = 2;
+
+	if ( ImGui::BeginCombo( "Engine##kind", kinds[ kind ] ) )
+	{
+		for ( auto index = 0; index < 3; ++index )
+		{
+			if ( ImGui::Selectable( kinds[ index ], index == kind ) )
+			{
+				config.engine			= index == 1 ? "lc0" : index == 2 ? "maia" : "stockfish";
+				actions.engine_changed	= true;
+			}
+		}
+
+		ImGui::EndCombo( );
+	}
+
+	if ( config.engine == "lc0" )
+		ImGui::TextUnformatted( "engines/lc0.exe" );
+	else if ( config.engine == "maia" )
+		ImGui::TextUnformatted( "engines/maia.exe" );
+
 	const auto* rating = "Custom";
 
 	for ( auto& preset : elo_presets )
@@ -158,6 +177,11 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::Checkbox( "Full strength", &config.uncapped ) )
 		actions.options_changed = true;
 
+	ImGui::SliderInt( "Humanization", &config.humanization, 0, 100 );
+
+	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
+		actions.options_changed = true;
+
 	ImGui::SliderInt( "Search time ms", &config.movetime_ms, 50, 5000 );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
@@ -166,14 +190,10 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::Checkbox( "Keep thinking", &config.keep_thinking ) )
 		actions.options_changed = true;
 
-	ImGui::TextUnformatted( "Keep thinking searches until the position changes. Search time is used only when it is off." );
-
 	ImGui::SliderInt( "Depth cap", &config.depth_limit, 0, 30 );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
-
-	ImGui::TextUnformatted( "Depth cap 0 lets the search use the full time. A lower cap stays calmer while pieces are moving." );
 
 	ImGui::SliderInt( "Move overhead ms", &config.move_overhead, 0, 300 );
 
@@ -185,8 +205,6 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
 
-	ImGui::TextUnformatted( "Green is the move to play. Yellow and orange are the next tries. Strength changes the move, not how big the number looks." );
-
 	ImGui::SliderInt( "Threads", &config.threads, 1, 32 );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
@@ -197,29 +215,31 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
 
-	const auto selected = config.net.empty( ) ? std::string( lucky::default_net ) : config.net;
-	const auto nets		= list_nets( selected );
-
-	ImGui::TextUnformatted( "Network" );
-
-	if ( ImGui::BeginChild( "##nets", ImVec2( 0.f, 72.f ), true ) )
+	if ( config.engine == "stockfish" )
 	{
-		for ( auto& name : nets )
+		const auto selected = config.net.empty( ) ? std::string( lucky::default_net ) : config.net;
+		const auto nets		= list_nets( selected );
+
+		ImGui::TextUnformatted( "Network" );
+
+		if ( ImGui::BeginChild( "##nets", ImVec2( 0.f, 72.f ), true ) )
 		{
-			if ( ImGui::Selectable( name.c_str( ), name == selected ) )
+			for ( auto& name : nets )
 			{
-				config.net				= name == lucky::default_net ? std::string { } : name;
-				actions.options_changed = true;
+				if ( ImGui::Selectable( name.c_str( ), name == selected ) )
+				{
+					config.net				= name == lucky::default_net ? std::string { } : name;
+					actions.options_changed = true;
+				}
 			}
 		}
+
+		ImGui::EndChild( );
 	}
 
-	ImGui::EndChild( );
-	ImGui::TextUnformatted( "Nets in the nnue folder. Elo is search strength. Another Stockfish version stops the engine." );
-
-	if ( view.engine_path != nullptr )
+	if ( config.engine == "stockfish" && view.engine_path != nullptr )
 	{
-		ImGui::InputText( "Engine", view.engine_path, static_cast< std::size_t >( view.engine_path_size ) );
+		ImGui::InputText( "Path", view.engine_path, static_cast< std::size_t >( view.engine_path_size ) );
 
 		if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 			actions.path_changed = true;
@@ -239,8 +259,6 @@ static auto draw_board( lucky::view_t& view, lucky::actions_t& actions ) -> void
 
 	if ( ImGui::Checkbox( "White at the bottom", &config.white_at_bottom ) )
 		actions.save = true;
-
-	ImGui::TextUnformatted( "You are the pieces on the bottom. Black there is picked up on its own." );
 
 	if ( ImGui::Checkbox( "White to move on resync", &config.resync_white ) )
 		actions.save = true;
@@ -272,12 +290,9 @@ static auto draw_board( lucky::view_t& view, lucky::actions_t& actions ) -> void
 		ImGui::TextUnformatted( "Board is not on a browser window." );
 
 	ImGui::Text( "Piece set: %s", view.templates_ready ? "ready" : "not learned" );
-	ImGui::TextUnformatted( "Learn works on the start position from either side, or on the position already on the board." );
 
 	if ( !view.suggest.empty( ) )
 		ImGui::TextWrapped( "%s", view.suggest.c_str( ) );
-
-	ImGui::TextUnformatted( "Suggest finds the board in the browser and does not change the saved frame." );
 }
 
 static auto draw_overlay( lucky::view_t& view, lucky::actions_t& actions ) -> void
@@ -295,8 +310,33 @@ static auto draw_overlay( lucky::view_t& view, lucky::actions_t& actions ) -> vo
 		actions.topmost_changed = true;
 		actions.save			= true;
 	}
+}
 
-	ImGui::TextUnformatted( "Green, yellow, and orange are your moves. Blue is their move, same size. Insert hides this panel." );
+static auto edit_color( const char* label, std::array< int, 4 >& color, lucky::actions_t& actions ) -> void
+{
+	float value[ 4 ] = {
+		static_cast< float >( color[ 0 ] ) / 255.f,
+		static_cast< float >( color[ 1 ] ) / 255.f,
+		static_cast< float >( color[ 2 ] ) / 255.f,
+		static_cast< float >( color[ 3 ] ) / 255.f,
+	};
+
+	if ( ImGui::ColorEdit4( label, value, ImGuiColorEditFlags_AlphaBar ) )
+	{
+		for ( auto index = 0; index < 4; ++index )
+			color[ static_cast< std::size_t >( index ) ] = std::clamp( static_cast< int >( value[ index ] * 255.f ), 0, 255 );
+
+		actions.save = true;
+	}
+}
+
+static auto draw_colours( lucky::view_t& view, lucky::actions_t& actions ) -> void
+{
+	auto& config = *view.config;
+	edit_color( "Best move", config.color_green, actions );
+	edit_color( "Second", config.color_yellow, actions );
+	edit_color( "Third", config.color_orange, actions );
+	edit_color( "Reply", config.color_blue, actions );
 }
 
 auto lucky::draw_settings( view_t& view, actions_t& actions ) -> void
@@ -304,17 +344,17 @@ auto lucky::draw_settings( view_t& view, actions_t& actions ) -> void
 	if ( view.config == nullptr )
 		return;
 
-	if ( ImGui::BeginTabBar( "sections" ) )
+	if ( ImGui::BeginTabBar( "settings" ) )
 	{
-		if ( ImGui::BeginTabItem( "Lines" ) )
-		{
-			draw_lines( view );
-			ImGui::EndTabItem( );
-		}
-
 		if ( ImGui::BeginTabItem( "Engine" ) )
 		{
 			draw_engine( view, actions );
+			ImGui::EndTabItem( );
+		}
+
+		if ( ImGui::BeginTabItem( "Colours" ) )
+		{
+			draw_colours( view, actions );
 			ImGui::EndTabItem( );
 		}
 
@@ -341,7 +381,29 @@ auto lucky::draw( view_t& view, actions_t& actions ) -> void
 	ImGui::SetNextWindowSize( viewport->WorkSize );
 
 	const auto flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings;
+	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 8.f, 6.f ) );
+	ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( 6.f, 3.f ) );
+	ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 4.f, 2.f ) );
 	ImGui::Begin( "chess-luck", nullptr, flags );
-	draw_settings( view, actions );
+
+	if ( ImGui::BeginTabBar( "pages" ) )
+	{
+		if ( ImGui::BeginTabItem( "Board" ) )
+		{
+			draw_lines( view );
+			lucky::draw_moves( view );
+			ImGui::EndTabItem( );
+		}
+
+		if ( ImGui::BeginTabItem( "Settings" ) )
+		{
+			draw_settings( view, actions );
+			ImGui::EndTabItem( );
+		}
+
+		ImGui::EndTabBar( );
+	}
+
 	ImGui::End( );
+	ImGui::PopStyleVar( 3 );
 }

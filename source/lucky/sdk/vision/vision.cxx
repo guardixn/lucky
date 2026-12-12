@@ -284,8 +284,10 @@ static auto settled_squares( std::array< std::array< char, 3 >, 64 >& votes, std
 			}
 		}
 
-		if ( !ready || best_hits >= 2 )
-			next[ static_cast< std::size_t >( index ) ] = choice;
+		const auto sure = raw.gaps[ static_cast< std::size_t >( index ) ] >= 0.7f;
+
+		if ( !ready || best_hits >= 2 || sure )
+			next[ static_cast< std::size_t >( index ) ] = sure ? seen : choice;
 	}
 
 	return next;
@@ -364,6 +366,7 @@ auto lucky::vision_t::loop( ) -> void
 
 	std::array< char, 64 > previous { };
 	std::array< char, 64 > settled { };
+	std::array< float, 64 > seen_gaps { };
 
 	std::array< std::array< char, 3 >, 64 > votes { };
 	std::array< int, 64 > vote_counts { };
@@ -701,14 +704,7 @@ auto lucky::vision_t::loop( ) -> void
 				held_screen		= screen;
 				have_screen		= true;
 				last_confidence = screen.confidence;
-
-				if ( baseline.size( ) != scratch.size( ) )
-					baseline.resize( scratch.size( ) );
-
-				std::memcpy( baseline.data( ), scratch.data( ), scratch.size( ) );
-
-				have_baseline = true;
-				need_full	  = used_net && ( weak || screen.confidence < 0.55f );
+				need_full		= used_net && ( weak || screen.confidence < 0.55f );
 			}
 
 			local.white_at_bottom = orient;
@@ -767,16 +763,31 @@ auto lucky::vision_t::loop( ) -> void
 			{
 				if ( fresh )
 				{
-					settled = settled_squares( votes, vote_counts, vote_slot, matched, settled, votes_ready );
+					const auto raw = matched.squares;
+					settled		   = settled_squares( votes, vote_counts, vote_slot, matched, settled, votes_ready );
 
 					vote_slot	= ( vote_slot + 1 ) % 3;
 					votes_ready = true;
 
 					matched.squares = settled;
+
+					if ( settled == raw )
+					{
+						if ( baseline.size( ) != scratch.size( ) )
+							baseline.resize( scratch.size( ) );
+
+						std::memcpy( baseline.data( ), scratch.data( ), scratch.size( ) );
+						have_baseline = true;
+					}
+					else
+						need_full = true;
 				}
 
 				local.squares	 = matched.squares;
 				local.recognized = true;
+
+				if ( fresh )
+					seen_gaps = matched.gaps;
 				local.confidence = matched.confidence;
 			}
 
@@ -800,9 +811,16 @@ auto lucky::vision_t::loop( ) -> void
 
 				local.note = "resynchronising";
 
+				auto placed = false;
+
 				if ( !matched.ok )
 					local.note = templates.ready( ) || net.ready( ) ? "reading the position" : "learn a piece set before resync";
 				else if ( choose_side( scratch.data( ), local.width, local.height, matched.squares, local.white_at_bottom, resync_now, config.resync_white, side ) && tracker.adopt( matched.squares, side ) )
+					placed = true;
+				else if ( !tracker.fen.empty( ) && tracker.note == "resynchronising" && tracker.adopt( matched.squares, tracker.white_to_move( ) ) )
+					placed = true;
+
+				if ( placed )
 				{
 					submit_ours( engine, tracker, local.white_at_bottom, told_opponent );
 					local.note = tracker.note;
@@ -810,7 +828,7 @@ auto lucky::vision_t::loop( ) -> void
 					if ( !resync_now )
 						spdlog::info( "auto resync {}", tracker.fen );
 				}
-				else
+				else if ( matched.ok )
 					local.note = resync_now ? "could not read a legal side" : "reading the position";
 			}
 			else if ( !dragging && steady_read.repeats >= 2 && synced )
@@ -859,6 +877,7 @@ auto lucky::vision_t::loop( ) -> void
 			published.height		  = got ? local.height : published.height;
 			published.frame			  = count;
 			published.squares		  = local.squares;
+			published.gaps			  = seen_gaps;
 			published.confidence	  = local.confidence;
 			published.stable		  = local.stable;
 			published.recognized	  = local.recognized;
@@ -867,6 +886,7 @@ auto lucky::vision_t::loop( ) -> void
 			published.white_to_move	  = local.white_to_move;
 			published.white_at_bottom = local.white_at_bottom;
 			published.fen			  = local.fen;
+			published.played		  = tracker.played;
 			published.note			  = local.note;
 			published.suggest		  = local.suggest;
 		}

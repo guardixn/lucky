@@ -71,10 +71,86 @@ static auto describe( const int cp, const bool mate ) -> const char*
 	return cp > 0 ? "The line is ahead for you" : "The line is ahead for them";
 }
 
-static auto paint_eval_bar( const float ours, const bool you_white ) -> void
+static auto piece_label( const char piece ) -> const char*
 {
-	const auto width  = 18.f;
-	const auto height = 168.f;
+	switch ( piece )
+	{
+	case 'K': return "White king";
+	case 'Q': return "White queen";
+	case 'R': return "White rook";
+	case 'B': return "White bishop";
+	case 'N': return "White knight";
+	case 'P': return "White pawn";
+	case 'k': return "Black king";
+	case 'q': return "Black queen";
+	case 'r': return "Black rook";
+	case 'b': return "Black bishop";
+	case 'n': return "Black knight";
+	case 'p': return "Black pawn";
+	default: return "Empty";
+	}
+}
+
+static auto draw_seen( const lucky::view_t& view, const float cell ) -> void
+{
+	const auto origin = ImGui::GetCursorScreenPos( );
+	auto* list		  = ImGui::GetWindowDrawList( );
+	const auto light  = IM_COL32( 238, 238, 210, 255 );
+	const auto dark	  = IM_COL32( 118, 150, 86, 255 );
+	const auto side	  = cell * 8.f;
+
+	ImGui::Dummy( ImVec2( side, side ) );
+
+	for ( auto row = 0; row < 8; ++row )
+	{
+		for ( auto column = 0; column < 8; ++column )
+		{
+			const auto file	 = view.white_at_bottom ? column : 7 - column;
+			const auto rank	 = view.white_at_bottom ? 7 - row : row;
+			const auto index = rank * 8 + file;
+			const auto piece = view.squares[ static_cast< std::size_t >( index ) ];
+			const auto gap	 = view.gaps[ static_cast< std::size_t >( index ) ];
+			const auto x	 = origin.x + static_cast< float >( column ) * cell;
+			const auto y	 = origin.y + static_cast< float >( row ) * cell;
+			const auto color = ( file + rank ) % 2 == 0 ? dark : light;
+
+			list->AddRectFilled( ImVec2( x, y ), ImVec2( x + cell, y + cell ), color );
+
+			if ( piece != '.' && piece != '\0' )
+			{
+				const auto white_piece = piece >= 'A' && piece <= 'Z';
+				char glyph[ 2 ] { piece, '\0' };
+				const auto size	  = ImGui::CalcTextSize( glyph );
+				const auto center = ImVec2( x + cell * 0.5f, y + cell * 0.5f );
+				list->AddCircleFilled( center, cell * 0.34f, white_piece ? IM_COL32( 248, 246, 240, 255 ) : IM_COL32( 28, 26, 24, 255 ) );
+				const auto ink = white_piece ? IM_COL32( 24, 22, 20, 255 ) : IM_COL32( 248, 246, 240, 255 );
+				list->AddText( ImVec2( center.x - size.x * 0.5f, center.y - size.y * 0.5f ), ink, glyph );
+			}
+
+			if ( gap > 0.f && gap < 0.55f )
+				list->AddRect( ImVec2( x + 1.f, y + 1.f ), ImVec2( x + cell - 1.f, y + cell - 1.f ), IM_COL32( 210, 64, 48, 220 ) );
+
+			ImGui::SetCursorScreenPos( ImVec2( x, y ) );
+			ImGui::PushID( index );
+			ImGui::InvisibleButton( "square", ImVec2( cell, cell ) );
+
+			if ( ImGui::IsItemHovered( ) )
+			{
+				char tip[ 64 ] { };
+				std::snprintf( tip, sizeof( tip ), "%s\n%.0f%%", piece_label( piece ), static_cast< double >( gap ) * 100.0 );
+				ImGui::SetTooltip( "%s", tip );
+			}
+
+			ImGui::PopID( );
+		}
+	}
+
+	ImGui::SetCursorScreenPos( ImVec2( origin.x + side, origin.y ) );
+}
+
+static auto paint_eval_bar( const float ours, const bool you_white, const float height ) -> void
+{
+	const auto width = 14.f;
 
 	const auto origin = ImGui::GetCursorScreenPos( );
 	auto* list		  = ImGui::GetWindowDrawList( );
@@ -100,7 +176,7 @@ auto lucky::draw_moves( const view_t& view ) -> void
 	const auto* analysis = shown_analysis( view );
 	const auto ready	 = analysis != nullptr && analysis->line_count > 0 && !analysis->moves.empty( );
 
-	const auto you_white = view.config == nullptr || view.config->white_at_bottom;
+	const auto you_white = view.white_at_bottom;
 
 	const auto cp		 = ready ? white_cp( *analysis ) : 0;
 	const auto mate		 = ready && white_mate( *analysis );
@@ -112,55 +188,61 @@ auto lucky::draw_moves( const view_t& view ) -> void
 	const auto your_cp	 = you_white ? cp : -cp;
 	const auto your_mate = mate;
 
-	if ( !ready )
+	const auto cell	 = 28.f;
+	const auto board = cell * 8.f;
+	const auto row	 = ImGui::GetCursorScreenPos( );
+
+	paint_eval_bar( ready ? ours : 0.5f, you_white, board );
+	ImGui::SetCursorScreenPos( ImVec2( row.x + 18.f, row.y ) );
+	draw_seen( view, cell );
+	ImGui::SetCursorScreenPos( ImVec2( row.x + 18.f + board + 8.f, row.y ) );
+	ImGui::BeginGroup( );
+
+	ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 0.62f, 0.62f, 0.58f, 1.f ) );
+	ImGui::BeginChild( "lines", ImVec2( 230.f, 52.f ), false, ImGuiWindowFlags_NoScrollbar );
+
+	if ( ready )
 	{
-		paint_eval_bar( 0.5f, you_white );
+		const auto count = std::min( 4, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) );
 
-		ImGui::SameLine( );
-		ImGui::TextUnformatted( you_white ? "You are White. No lines yet." : "You are Black. No lines yet." );
+		for ( auto index = 0; index < count; ++index )
+		{
+			const auto& line = analysis->moves[ static_cast< std::size_t >( index ) ].line;
 
-		return;
+			if ( !line.empty( ) )
+				ImGui::TextWrapped( "%s", line.c_str( ) );
+		}
 	}
 
-	const auto& best   = analysis->moves.front( );
-	const auto& played = your_turn ? best.san : best.answer;
-	const auto eval	   = format_eval( best, your_turn );
-	char caption[ 64 ] { };
+	ImGui::EndChild( );
+	ImGui::PopStyleColor( );
 
-	if ( your_turn )
-		std::snprintf( caption, sizeof( caption ), "Your move, depth %d", best.depth );
-	else if ( played.empty( ) )
-		std::snprintf( caption, sizeof( caption ), "Their turn" );
+	if ( !ready )
+		ImGui::TextUnformatted( you_white ? "White. No lines yet." : "Black. No lines yet." );
 	else
-		std::snprintf( caption, sizeof( caption ), "Your answer, depth %d", best.depth );
+	{
+		const auto& best  = analysis->moves.front( );
+		const auto played = your_turn ? best.san : std::string { };
+		const auto eval	  = format_eval( best, your_turn );
+		char caption[ 80 ] { };
 
-	ImGui::SetWindowFontScale( 1.35f );
+		if ( your_turn )
+			std::snprintf( caption, sizeof( caption ), "%s  %s  d%d", played.empty( ) ? "-" : played.c_str( ), eval.c_str( ), best.depth );
+		else
+			std::snprintf( caption, sizeof( caption ), "Their turn  %s", eval.c_str( ) );
 
-	if ( !played.empty( ) )
-		ImGui::TextColored( ImVec4( 0.45f, 0.86f, 0.48f, 1.f ), "%s", played.c_str( ) );
-	else
-		ImGui::TextUnformatted( "..." );
+		ImGui::TextUnformatted( caption );
+		ImGui::TextUnformatted( describe( your_cp, your_mate ) );
 
-	ImGui::SameLine( );
-
-	ImGui::TextUnformatted( eval.c_str( ) );
-	ImGui::SetWindowFontScale( 1.f );
-	ImGui::TextUnformatted( caption );
-	ImGui::TextUnformatted( describe( your_cp, your_mate ) );
-
-	paint_eval_bar( ours, you_white );
-
-	ImGui::SameLine( );
-
-	const auto flags			   = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
-	const auto count			   = std::min( 4, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) );
+		const auto flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
+		const auto count = std::min( 4, std::min( analysis->line_count, static_cast< int >( analysis->moves.size( ) ) ) );
 	static constexpr ImU32 tints[] = {
 		IM_COL32( 78, 214, 96, 70 ),
 		IM_COL32( 232, 198, 64, 60 ),
 		IM_COL32( 232, 142, 52, 55 ),
 	};
 
-	if ( ImGui::BeginTable( "moves", 3, flags, ImVec2( 0.f, 168.f ) ) )
+		if ( ImGui::BeginTable( "moves", 3, flags, ImVec2( 220.f, board - 36.f ) ) )
 	{
 		ImGui::TableSetupColumn( "#", ImGuiTableColumnFlags_WidthFixed, 36.f );
 		ImGui::TableSetupColumn( "Move", ImGuiTableColumnFlags_WidthFixed, 88.f );
@@ -178,25 +260,52 @@ auto lucky::draw_moves( const view_t& view ) -> void
 			ImGui::Text( "%d/%d", index + 1, move.depth );
 			ImGui::TableNextColumn( );
 
-			const auto& cell = your_turn ? move.san : move.answer;
-
-			if ( cell.empty( ) )
+			if ( !your_turn || move.san.empty( ) )
 				ImGui::TextUnformatted( "-" );
 			else
-				ImGui::TextUnformatted( cell.c_str( ) );
+				ImGui::TextUnformatted( move.san.c_str( ) );
 			ImGui::TableNextColumn( );
 
 			const auto row = format_eval( move, your_turn );
 			ImGui::TextUnformatted( row.c_str( ) );
 		}
 
-		ImGui::EndTable( );
+			ImGui::EndTable( );
+		}
 	}
 
-	if ( !best.line.empty( ) )
+	ImGui::EndGroup( );
+	ImGui::SetCursorScreenPos( ImVec2( row.x, row.y + board + 8.f ) );
+	ImGui::BeginChild( "played", ImVec2( 0.f, 64.f ), false );
+
+	if ( view.played.empty( ) )
+		ImGui::TextUnformatted( "No moves yet." );
+	else
 	{
-		ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 0.78f, 0.78f, 0.74f, 1.f ) );
-		ImGui::TextWrapped( "%s", best.line.c_str( ) );
+		std::string sheet;
+		auto number = 1;
+
+		for ( auto index = 0; index < static_cast< int >( view.played.size( ) ); ++index )
+		{
+			if ( index % 2 == 0 )
+			{
+				if ( !sheet.empty( ) )
+					sheet += "  ";
+
+				sheet += std::to_string( number );
+				sheet += ". ";
+				++number;
+			}
+			else
+				sheet += " ";
+
+			sheet += view.played[ static_cast< std::size_t >( index ) ];
+		}
+
+		ImGui::PushStyleColor( ImGuiCol_Text, ImVec4( 0.84f, 0.84f, 0.8f, 1.f ) );
+		ImGui::TextWrapped( "%s", sheet.c_str( ) );
 		ImGui::PopStyleColor( );
 	}
+
+	ImGui::EndChild( );
 }

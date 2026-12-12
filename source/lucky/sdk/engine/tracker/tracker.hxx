@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace lucky
 {
@@ -37,6 +38,7 @@ namespace lucky
 
 		std::string fen;
 		std::string note = "not synced";
+		std::vector< std::string > played;
 
 		std::array< char, 64 > current { };
 
@@ -64,6 +66,7 @@ namespace lucky
 		std::array< char, 64 > held { };
 		bool held_set	 = false;
 		int held_repeats = 0;
+		int held_changed = 0;
 
 		std::array< char, 64 > skip { };
 		bool have_skip = false;

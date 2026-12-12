@@ -78,21 +78,21 @@ auto lucky::renderer_t::release_preview( ) -> void
 auto lucky::renderer_t::create( void* instance, const bool topmost ) -> bool
 {
 	destroy( );
+
 	running	   = true;
 	frame_open = false;
 	visible.store( true );
 
-	auto* module = static_cast< HINSTANCE >( instance );
 	WNDCLASSEXW window_class { };
 	window_class.cbSize		   = sizeof( window_class );
 	window_class.style		   = CS_CLASSDC;
 	window_class.lpfnWndProc   = procedure;
-	window_class.hInstance	   = module;
+	window_class.hInstance	   = static_cast< HINSTANCE >( instance );
 	window_class.lpszClassName = L"luck";
 	window_class.hCursor	   = LoadCursorW( nullptr, IDC_ARROW );
 	RegisterClassExW( &window_class );
 
-	window = CreateWindowExW( topmost ? WS_EX_TOPMOST : 0, L"luck", L"lucky", WS_OVERLAPPEDWINDOW, 80, 80, 1180, 840, nullptr, nullptr, module, nullptr );
+	window = CreateWindowExW( topmost ? WS_EX_TOPMOST : 0, L"luck", L" ", WS_OVERLAPPEDWINDOW, 80, 80, 640, 720, nullptr, nullptr, static_cast< HINSTANCE >( instance ), nullptr );
 	if ( window == nullptr )
 	{
 		destroy( );

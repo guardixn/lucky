@@ -103,7 +103,7 @@ static auto paint_triangle( std::uint8_t* pixels, const int width, const int hei
 	}
 }
 
-static auto paint_arrow( std::uint8_t* pixels, const int width, const int height, const float from_x, const float from_y, const float to_x, const float to_y, const float thickness, const ink_t& ink ) -> void
+static auto paint_arrow( std::uint8_t* pixels, const int width, const int height, const float from_x, const float from_y, const float to_x, const float to_y, const float thickness, const ink_t& ink, const bool tuck_start ) -> void
 {
 	const auto dx = to_x - from_x;
 	const auto dy = to_y - from_y;
@@ -121,8 +121,8 @@ static auto paint_arrow( std::uint8_t* pixels, const int width, const int height
 
 	const auto inset = std::min( length * 0.16f, head );
 
-	const auto start_x = from_x + ux * inset;
-	const auto start_y = from_y + uy * inset;
+	const auto start_x = tuck_start ? from_x + ux * inset : from_x;
+	const auto start_y = tuck_start ? from_y + uy * inset : from_y;
 
 	const auto tip_x = to_x - ux * inset * 0.35f;
 	const auto tip_y = to_y - uy * inset * 0.35f;
@@ -172,7 +172,32 @@ static auto paint_uci( std::uint8_t* pixels, const int width, const int height, 
 	auto from_x = 0.f, from_y = 0.f, to_x = 0.f, to_y = 0.f;
 	square_center( width, height, from_file, from_rank, white_at_bottom, from_x, from_y );
 	square_center( width, height, to_file, to_rank, white_at_bottom, to_x, to_y );
-	paint_arrow( pixels, width, height, from_x, from_y, to_x, to_y, thickness, ink );
+
+	const auto file_delta = std::abs( to_file - from_file );
+	const auto rank_delta = std::abs( to_rank - from_rank );
+	const auto knight	  = ( file_delta == 2 && rank_delta == 1 ) || ( file_delta == 1 && rank_delta == 2 );
+
+	if ( !knight )
+	{
+		paint_arrow( pixels, width, height, from_x, from_y, to_x, to_y, thickness, ink, true );
+		return;
+	}
+
+	const auto elbow_file = file_delta == 2 ? to_file : from_file;
+	const auto elbow_rank = file_delta == 2 ? from_rank : to_rank;
+	auto elbow_x = 0.f, elbow_y = 0.f;
+	square_center( width, height, elbow_file, elbow_rank, white_at_bottom, elbow_x, elbow_y );
+
+	const auto leg_x = elbow_x - from_x;
+	const auto leg_y = elbow_y - from_y;
+	const auto leg	 = std::sqrt( leg_x * leg_x + leg_y * leg_y );
+
+	if ( leg < 4.f )
+		return;
+
+	const auto tuck = std::min( leg * 0.12f, thickness );
+	paint_segment( pixels, width, height, from_x + leg_x / leg * tuck, from_y + leg_y / leg * tuck, elbow_x, elbow_y, thickness * 0.5f, ink );
+	paint_arrow( pixels, width, height, elbow_x, elbow_y, to_x, to_y, thickness, ink, false );
 }
 
 static auto stamp_of( const lucky::analysis_t* analysis, const bool white_at_bottom, const bool show_reply, const bool ours ) -> std::uint64_t
@@ -219,15 +244,29 @@ static auto keep_above( HWND window, HWND browser ) -> void
 	SetWindowPos( window, higher == nullptr ? HWND_TOP : higher, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE );
 }
 
+static auto ink_from( const std::array< int, 4 >& color ) -> ink_t
+{
+	ink_t ink;
+
+	ink.red	  = std::clamp( color[ 0 ], 0, 255 );
+	ink.green = std::clamp( color[ 1 ], 0, 255 );
+	ink.blue  = std::clamp( color[ 2 ], 0, 255 );
+	ink.alpha = std::clamp( color[ 3 ], 0, 255 );
+
+	return ink;
+}
+
 static auto ink_for( const int index ) -> ink_t
 {
-	static constexpr ink_t palette[] = {
-		{ 78, 214, 96, 245 },
-		{ 232, 198, 64, 230 },
-		{ 232, 142, 52, 210 },
-	};
+	const auto settings = lucky::config_t::instance( ).get( );
 
-	return palette[ std::clamp( index, 0, 2 ) ];
+	if ( index <= 0 )
+		return ink_from( settings.color_green );
+
+	if ( index == 1 )
+		return ink_from( settings.color_yellow );
+
+	return ink_from( settings.color_orange );
 }
 
 auto CALLBACK lucky::arrows_t::procedure( HWND window, UINT message, WPARAM wparam, LPARAM lparam ) -> LRESULT
@@ -335,7 +374,7 @@ auto lucky::arrows_t::paint( const analysis_t* analysis, const bool white_at_bot
 		const auto& other = ours ? analysis->moves.front( ).reply : analysis->moves.front( ).uci;
 
 		if ( !other.empty( ) )
-			paint_uci( pixels, image_w, image_h, other, white_at_bottom, thickness, ink_t { 64, 176, 232, 200 } );
+			paint_uci( pixels, image_w, image_h, other, white_at_bottom, thickness, ink_from( lucky::config_t::instance( ).get( ).color_blue ) );
 	}
 
 	for ( auto index = count - 1; index >= 0; --index )
@@ -357,7 +396,10 @@ auto lucky::arrows_t::present( const bool show, void* above, const int x, const 
 		return;
 	}
 
-	const auto stamp	   = stamp_of( analysis, white_at_bottom, show_reply, ours );
+	const auto colors	   = lucky::config_t::instance( ).get( );
+	auto stamp			   = stamp_of( analysis, white_at_bottom, show_reply, ours );
+	stamp				   = stamp * 131 + static_cast< std::uint64_t >( colors.color_green[ 0 ] + colors.color_yellow[ 0 ] * 3 + colors.color_orange[ 0 ] * 5 + colors.color_blue[ 0 ] * 7 );
+	stamp				   = stamp * 131 + static_cast< std::uint64_t >( colors.color_green[ 1 ] + colors.color_blue[ 3 ] );
 	const auto pixels_same = placed && placed_w == width && placed_h == height && drawn == stamp && drawn_white == white_at_bottom && drawn_reply == show_reply;
 	const auto place_same  = pixels_same && placed_x == x && placed_y == y;
 
