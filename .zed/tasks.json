@@ -1,0 +1,30 @@
+[
+  {
+    "label": "CMake: Build (Dev)",
+    "command": "$ErrorActionPreference = 'Stop'; $vs = & \"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; if (-not $vs) { throw 'VS Build Tools not found' }; $bat = Join-Path $vs 'VC\\Auxiliary\\Build\\vcvars64.bat'; $configure = if (-not (Test-Path 'build\\dev\\build.ninja')) { 'cmake --preset dev && ' } else { '' }; $cmd = \"call `\"$bat`\" && ${configure}cmake --build --preset dev && if exist build\\dev\\compile_commands.json copy /Y build\\dev\\compile_commands.json compile_commands.json >nul\"; cmd /c $cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "reveal": "always",
+    "save": "all"
+  },
+  {
+    "label": "CMake: Reconfigure (Dev)",
+    "command": "$ErrorActionPreference = 'Stop'; $vs = & \"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; if (-not $vs) { throw 'VS Build Tools not found' }; $bat = Join-Path $vs 'VC\\Auxiliary\\Build\\vcvars64.bat'; $cmd = \"call `\"$bat`\" && cmake --preset dev && if exist build\\dev\\compile_commands.json copy /Y build\\dev\\compile_commands.json compile_commands.json >nul\"; cmd /c $cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "reveal": "always",
+    "save": "all"
+  },
+  {
+    "label": "CMake: Build (Release)",
+    "command": "$ErrorActionPreference = 'Stop'; $vs = & \"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; if (-not $vs) { throw 'VS Build Tools not found' }; $bat = Join-Path $vs 'VC\\Auxiliary\\Build\\vcvars64.bat'; $configure = if (-not (Test-Path 'build\\release\\build.ninja')) { 'cmake --preset release && ' } else { '' }; $cmd = \"call `\"$bat`\" && ${configure}cmake --build --preset release\"; cmd /c $cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "reveal": "always",
+    "save": "all"
+  },
+  {
+    "label": "CMake: Reconfigure (Release)",
+    "command": "$ErrorActionPreference = 'Stop'; $vs = & \"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath; if (-not $vs) { throw 'VS Build Tools not found' }; $bat = Join-Path $vs 'VC\\Auxiliary\\Build\\vcvars64.bat'; $cmd = \"call `\"$bat`\" && cmake --preset release\"; cmd /c $cmd; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "reveal": "always",
+    "save": "all"
+  }
+]

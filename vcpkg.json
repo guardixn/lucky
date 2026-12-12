@@ -1,0 +1,24 @@
+{
+  "name": "chess-luck",
+  "version": "0.1.0",
+  "dependencies": [
+    "glaze",
+    {
+      "name": "imgui",
+      "features": [
+        "dx11-binding",
+        "win32-binding"
+      ]
+    },
+    "implot",
+    "spdlog",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "dnn",
+        "png"
+      ]
+    }
+  ]
+}

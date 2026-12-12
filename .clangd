@@ -1,0 +1,32 @@
+CompileFlags:
+  CompilationDatabase: .
+  Compiler: clang-cl
+
+  Remove:
+    - /Fo*
+    - /Fd*
+    - /FS
+    - /MP
+    - /cgthreads*
+    - /showIncludes
+    - /nologo
+    - /GL
+    - /Gw
+    - /Gy
+    - /Zi
+    - /Z7
+    - /bigobj
+
+  Add:
+    - -std=c++23
+    - -DNOMINMAX
+    - -DWIN32_LEAN_AND_MEAN
+    - -D_CRT_SECURE_NO_WARNINGS
+
+Diagnostics:
+  Suppress:
+    - unused-includes
+    - "-Wunused-parameter"
+
+Index:
+  Background: Build

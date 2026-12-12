@@ -1,0 +1,6 @@
+[submodule "source/lucky/third_party/stockfish"]
+	path = source/lucky/third_party/stockfish
+	url = https://github.com/official-stockfish/Stockfish.git
+[submodule "source/lucky/third_party/chess-library"]
+	path = source/lucky/third_party/chess-library
+	url = https://github.com/Disservin/chess-library.git
