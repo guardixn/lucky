@@ -372,6 +372,10 @@ static auto test_engine( ) -> void
 	const auto idle = engine.snapshot( );
 	check( !idle.searching && idle.search == done && idle.fen == start && idle.line_count > 0, "engine unchanged fen idle" );
 
+	engine.set_options( );
+	engine.submit( start, 20, true );
+	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return !snap.searching && snap.fen == start && snap.line_count > 0 && snap.search != done; }, 4000 ), "engine options still search" );
+
 	engine.submit( start, 20, true );
 	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return snap.searching || snap.search != done; }, 1500 ), "engine force reanalyse" );
 	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return snap.search != done && !snap.searching && snap.line_count > 0 && snap.fen == start; }, 4000 ), "engine force finished" );
@@ -428,6 +432,16 @@ static auto test_engine( ) -> void
 	check( wait_until( engine, [ ]( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine before no moves" );
 	engine.submit( other, 0 );
 	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return !snap.searching && snap.status == "no legal moves" && snap.line_count == 0 && snap.fen == other; }, 4000 ), "engine no legal moves" );
+
+	settings.stockfish = "Z:\\missing-stockfish.exe";
+	config.update( settings );
+	engine.stop( );
+	check( !engine.recover( ) && engine.snapshot( ).status == "engine not found" && lucky::engine_retry( engine.snapshot( ).status ), "engine missing binary retried" );
+	check( !engine.recover( ) && engine.snapshot( ).status == "recovering" && lucky::engine_retry( engine.snapshot( ).status ), "engine backoff reports recovering" );
+	settings.stockfish = fish.parent_path( ).string( );
+	config.update( settings );
+	check( !engine.start( ) && engine.snapshot( ).status == "failed to start engine" && lucky::engine_retry( engine.snapshot( ).status ), "engine create failure retried" );
+	check( !lucky::engine_retry( "engine failed" ), "engine cap is terminal" );
 
 	settings.movetime_ms = 80;
 	settings.stockfish	 = fish.string( );

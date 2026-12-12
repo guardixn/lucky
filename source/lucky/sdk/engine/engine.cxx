@@ -199,11 +199,18 @@ auto lucky::engine_t::on_line( const std::string& line ) -> void
 	const auto parsed = parse_line( line );
 	if ( parsed.readyok )
 	{
-		if ( !waiting_ready )
-			return;
+		auto go = false;
+		{
+			const std::lock_guard lock( gate );
 
-		waiting_ready = false;
-		if ( !searching && !desired_fen.empty( ) )
+			if ( !waiting_ready )
+				return;
+
+			waiting_ready = false;
+			go			  = !searching && !hold_search && !desired_fen.empty( );
+		}
+
+		if ( go )
 			begin_search( );
 
 		return;
@@ -536,12 +543,20 @@ auto lucky::engine_t::start( ) -> bool
 	HANDLE child_in_read   = nullptr;
 	HANDLE child_in_write  = nullptr;
 	if ( CreatePipe( &child_out_read, &child_out_write, &security, 0 ) == FALSE )
+	{
+		const std::lock_guard lock( gate );
+		analysis.status	 = "failed to start engine";
+		analysis.running = false;
 		return false;
+	}
 
 	if ( CreatePipe( &child_in_read, &child_in_write, &security, 0 ) == FALSE )
 	{
 		CloseHandle( child_out_read );
 		CloseHandle( child_out_write );
+		const std::lock_guard lock( gate );
+		analysis.status	 = "failed to start engine";
+		analysis.running = false;
 		return false;
 	}
 
@@ -671,7 +686,10 @@ auto lucky::engine_t::recover( ) -> bool
 		const auto now = std::chrono::steady_clock::now( );
 
 		if ( now < next_retry )
+		{
+			analysis.status = "recovering";
 			return false;
+		}
 
 		++deaths;
 		next_retry = now + std::chrono::milliseconds( backoff_ms );

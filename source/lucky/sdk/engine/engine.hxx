@@ -52,6 +52,11 @@ namespace lucky
 		std::string status;
 	};
 
+	inline auto engine_retry( const std::string_view status ) -> bool
+	{
+		return status == "engine stopped" || status == "engine failed to start" || status == "failed to start engine" || status == "engine not found" || status == "recovering";
+	}
+
 	class engine_t : public singleton_t< engine_t >
 	{
 	public:
