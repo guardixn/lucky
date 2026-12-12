@@ -3,6 +3,7 @@
 #include <sdk/vision/templates/templates.hxx>
 #include <sdk/vision/board/board.hxx>
 #include <sdk/vision/classifier/classifier.hxx>
+#include <sdk/vision/pace.hxx>
 #include <sdk/vision/suggest/suggest.hxx>
 
 #include <sdk/vision/capture/capture.hxx>
@@ -54,7 +55,7 @@ static auto half_side( const std::array< char, 64 >& screen ) -> int
 	{
 		for ( auto column = 0; column < 8; ++column )
 		{
-			const auto piece = screen[ static_cast< std::size_t >( row * 8 + column ) ];
+			const auto piece  = screen[ static_cast< std::size_t >( row * 8 + column ) ];
 			const auto bottom = row >= 4;
 
 			if ( piece >= 'A' && piece <= 'Z' )
@@ -81,9 +82,9 @@ static auto tint_of( const std::uint8_t* bgra, const int width, const int height
 		return 0.f;
 
 	const auto margin = std::max( 1, box.width / 8 );
-	const auto step = std::max( 1, box.width / 16 );
-	auto sum = 0.0;
-	auto count = 0;
+	const auto step	  = std::max( 1, box.width / 16 );
+	auto sum		  = 0.0;
+	auto count		  = 0;
 
 	for ( auto y = box.y; y < box.y + box.height; y += step )
 	{
@@ -117,7 +118,7 @@ static auto highlight_turn( const std::uint8_t* bgra, const int width, const int
 	for ( auto index = 0; index < 64; ++index )
 	{
 		const auto tint = tint_of( bgra, width, height, index % 8, index / 8 );
-		score[ index ]	 = tint;
+		score[ index ]	= tint;
 
 		if ( tint > best_score[ 0 ] )
 		{
@@ -152,11 +153,11 @@ static auto highlight_turn( const std::uint8_t* bgra, const int width, const int
 	if ( best_score[ 0 ] - best_score[ 2 ] < 4.f || best_score[ 1 ] - best_score[ 2 ] < 3.f )
 		return false;
 
-	const auto first = lucky::board_index( best_index[ 0 ] / 8, best_index[ 0 ] % 8, white_at_bottom );
-	const auto second = lucky::board_index( best_index[ 1 ] / 8, best_index[ 1 ] % 8, white_at_bottom );
-	const auto left = squares[ static_cast< std::size_t >( first ) ];
-	const auto right = squares[ static_cast< std::size_t >( second ) ];
-	const auto left_piece = left != '.' && left != '\0';
+	const auto first	   = lucky::board_index( best_index[ 0 ] / 8, best_index[ 0 ] % 8, white_at_bottom );
+	const auto second	   = lucky::board_index( best_index[ 1 ] / 8, best_index[ 1 ] % 8, white_at_bottom );
+	const auto left		   = squares[ static_cast< std::size_t >( first ) ];
+	const auto right	   = squares[ static_cast< std::size_t >( second ) ];
+	const auto left_piece  = left != '.' && left != '\0';
 	const auto right_piece = right != '.' && right != '\0';
 
 	if ( left_piece == right_piece )
@@ -235,8 +236,8 @@ static auto place_board( const lucky::screen_t& screen, const bool white_at_bott
 	{
 		for ( auto column = 0; column < 8; ++column )
 		{
-			const auto from = row * 8 + column;
-			const auto index = lucky::board_index( row, column, white_at_bottom );
+			const auto from			= row * 8 + column;
+			const auto index		= lucky::board_index( row, column, white_at_bottom );
 			result.squares[ index ] = screen.pieces[ static_cast< std::size_t >( from ) ];
 			result.gaps[ index ]	= screen.gaps[ static_cast< std::size_t >( from ) ];
 		}
@@ -262,13 +263,13 @@ static auto settled_squares( std::array< std::array< char, 3 >, 64 >& votes, std
 			++counts[ static_cast< std::size_t >( index ) ];
 
 		const auto samples = counts[ static_cast< std::size_t >( index ) ];
-		auto choice = seen;
-		auto best_hits = 0;
+		auto choice		   = seen;
+		auto best_hits	   = 0;
 
 		for ( auto sample = 0; sample < samples; ++sample )
 		{
 			const auto piece = votes[ static_cast< std::size_t >( index ) ][ static_cast< std::size_t >( sample ) ];
-			auto hits = 0;
+			auto hits		 = 0;
 
 			for ( auto other = 0; other < samples; ++other )
 			{
@@ -367,15 +368,14 @@ auto lucky::vision_t::loop( ) -> void
 	std::array< std::array< char, 3 >, 64 > votes { };
 	std::array< int, 64 > vote_counts { };
 
-	auto vote_slot = 0;
+	auto vote_slot	 = 0;
 	auto votes_ready = false;
 
-	auto have_orient = false;
+	auto have_orient   = false;
 	auto settled_white = true;
 
-	auto repeats = 0;
-
-	auto have_previous = false;
+	stability_t steady_read { };
+	board_hold_t held_box { };
 
 	std::vector< std::uint8_t > scratch;
 	std::vector< std::uint8_t > prior;
@@ -383,22 +383,27 @@ auto lucky::vision_t::loop( ) -> void
 
 	std::array< bool, 64 > last_motion { };
 
-	auto have_motion = false;
+	auto have_motion   = false;
 	auto have_baseline = false;
-	auto need_full = true;
-	auto have_screen = false;
+	auto need_full	   = true;
+	auto have_screen   = false;
 
 	screen_t held_screen { };
 
 	auto last_confidence = 0.f;
 
 	auto timing_tick = 0;
-	auto last_dirty = 0;
+	auto last_dirty	 = 0;
 
-	long long last_capture = 0;
-	long long last_diff	   = 0;
-	long long last_infer   = 0;
-	long long last_loop	   = 0;
+	span_t bind_span { };
+	span_t capture_span { };
+	span_t copy_span { };
+	span_t diff_span { };
+	span_t infer_span { };
+	span_t template_span { };
+	span_t settle_span { };
+	span_t tracker_span { };
+	span_t loop_span { };
 
 	auto told_opponent = false;
 
@@ -407,20 +412,22 @@ auto lucky::vision_t::loop( ) -> void
 	while ( running.load( ) )
 	{
 		const auto loop_started = std::chrono::steady_clock::now( );
-		next += std::chrono::milliseconds( 50 );
-
-		const auto config = config_t::instance( ).get( );
+		const auto config		= config_t::instance( ).get( );
 
 		if ( paused.load( ) )
 		{
-			const std::lock_guard lock( gate );
-			published.note = "placing the board frame";
+			{
+				const std::lock_guard lock( gate );
+				published.note = "placing the board frame";
+			}
+
 			std::this_thread::sleep_until( next );
+			next = next_sample( std::chrono::steady_clock::now( ), next, std::chrono::milliseconds( 50 ) );
 			continue;
 		}
 
-		auto learn_now = false;
-		auto resync_now = false;
+		auto learn_now	 = false;
+		auto resync_now	 = false;
 		auto suggest_now = false;
 
 		{
@@ -445,7 +452,9 @@ auto lucky::vision_t::loop( ) -> void
 
 		if ( config.has_board && !config.window_process.empty( ) )
 		{
-			bound = window_bind( browser.load( ), config.window_process );
+			const auto bind_started = std::chrono::steady_clock::now( );
+			bound					= window_bind( browser.load( ), config.window_process );
+			bind_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - bind_started ).count( ) );
 
 			if ( bound.handle == nullptr )
 				bound = window_find( config.window_process );
@@ -459,8 +468,8 @@ auto lucky::vision_t::loop( ) -> void
 		{
 			const auto capture_started = std::chrono::steady_clock::now( );
 
-			shot		 = capture_window( bound.handle, config.board_x, config.board_y, config.board_w, config.board_h );
-			last_capture = std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - capture_started ).count( );
+			shot = capture_window( bound.handle, config.board_x, config.board_y, config.board_w, config.board_h );
+			capture_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - capture_started ).count( ) );
 		}
 
 		if ( !config.has_board || config.board_w < 64 || config.board_h < 64 || config.window_process.empty( ) )
@@ -480,20 +489,27 @@ auto lucky::vision_t::loop( ) -> void
 			if ( scratch.size( ) != bytes )
 				scratch.resize( bytes );
 
+			const auto copy_started = std::chrono::steady_clock::now( );
 			std::memcpy( scratch.data( ), shot.bgra, bytes );
+			copy_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - copy_started ).count( ) );
 			local.width	 = shot.width;
 			local.height = shot.height;
 			local.frame	 = 1;
 
-			if ( suggest_now && shot.window != nullptr )
+			if ( suggest_now && shot.window != nullptr && !keep_board( held_box, false, false, true ) )
 			{
 				const auto found = suggest_board( shot.window, shot.window_w, shot.window_h );
 
 				if ( found.ok )
 				{
+					held_box.held		= true;
+					held_box.x			= found.x;
+					held_box.y			= found.y;
+					held_box.width		= found.width;
+					held_box.height		= found.height;
 					const auto origin_x = found.x - shot.inset_x;
 					const auto origin_y = found.y - shot.inset_y;
-					suggestion		   = std::format( "Suggested {},{}  {}x{}. Home places the frame.", origin_x, origin_y, found.width, found.height );
+					suggestion			= std::format( "Suggested {},{}  {}x{}. Home places the frame.", origin_x, origin_y, found.width, found.height );
 					spdlog::info( "{}", suggestion );
 				}
 				else
@@ -557,7 +573,7 @@ auto lucky::vision_t::loop( ) -> void
 			if ( learn_now )
 				agree = true;
 
-			last_diff = std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - diff_started ).count( );
+			diff_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - diff_started ).count( ) );
 			std::array< bool, 64 > dirty { };
 
 			auto dirty_count = 0;
@@ -579,10 +595,10 @@ auto lucky::vision_t::loop( ) -> void
 			}
 
 			last_dirty				 = dirty_count;
-			auto screen = held_screen;
-			auto fresh = false;
-			auto weak = false;
-			auto used_net = false;
+			auto screen				 = held_screen;
+			auto fresh				 = false;
+			auto weak				 = false;
+			auto used_net			 = false;
 			const auto infer_started = std::chrono::steady_clock::now( );
 
 			if ( agree && dirty_count > 0 )
@@ -606,8 +622,10 @@ auto lucky::vision_t::loop( ) -> void
 
 				if ( !used_net )
 				{
-					screen = templates.classify( scratch.data( ), local.width, local.height );
-					full   = screen.ok;
+					const auto template_started = std::chrono::steady_clock::now( );
+					screen						= templates.classify( scratch.data( ), local.width, local.height );
+					template_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - template_started ).count( ) );
+					full = screen.ok;
 				}
 
 				fresh = screen.ok;
@@ -619,8 +637,9 @@ auto lucky::vision_t::loop( ) -> void
 				}
 			}
 
-			last_infer	= std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - infer_started ).count( );
-			auto orient = have_orient ? settled_white : config.white_at_bottom;
+			infer_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - infer_started ).count( ) );
+			const auto settle_started = std::chrono::steady_clock::now( );
+			auto orient				  = have_orient ? settled_white : config.white_at_bottom;
 
 			if ( fresh )
 			{
@@ -712,8 +731,6 @@ auto lucky::vision_t::loop( ) -> void
 
 			if ( dragging )
 			{
-				repeats = 0;
-
 				matched.ok		= false;
 				matched.squares = tracker.sync == sync_state::synced ? tracker.current : settled;
 
@@ -740,8 +757,6 @@ auto lucky::vision_t::loop( ) -> void
 			}
 			else
 			{
-				repeats = 0;
-
 				local.squares	 = settled;
 				local.recognized = have_screen;
 				local.confidence = last_confidence;
@@ -765,16 +780,12 @@ auto lucky::vision_t::loop( ) -> void
 				local.confidence = matched.confidence;
 			}
 
-			const auto readable = track && matched.ok;
-			const auto clear	= readable && matched.confidence >= config.confidence;
-			if ( readable && have_previous && matched.squares == previous )
-				++repeats;
-			else
-				repeats = readable ? 1 : 0;
+			settle_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - settle_started ).count( ) );
 
-			previous	  = matched.squares;
-			have_previous = true;
-			local.stable  = clear && repeats >= 2;
+			const auto readable = !dragging && track && matched.ok;
+			const auto repeats	= note_observation( steady_read, readable, readable ? &matched.squares : nullptr );
+			const auto clear	= readable && matched.confidence >= config.confidence;
+			local.stable		= clear && repeats >= 2;
 
 			const auto synced = tracker.sync == sync_state::synced;
 			if ( !dragging && local.stable && !synced && tracker.at_start( matched.squares ) )
@@ -783,9 +794,11 @@ auto lucky::vision_t::loop( ) -> void
 				submit_ours( engine, tracker, local.white_at_bottom, told_opponent );
 				local.note = tracker.note;
 			}
-			else if ( !dragging && ( resync_now || ( config.auto_resync && local.stable && repeats >= 3 && !synced ) ) )
+			else if ( !dragging && ( resync_now || ( config.auto_resync && local.stable && steady_read.repeats >= 3 && !synced ) ) )
 			{
 				auto side = true;
+
+				local.note = "resynchronising";
 
 				if ( !matched.ok )
 					local.note = templates.ready( ) || net.ready( ) ? "reading the position" : "learn a piece set before resync";
@@ -800,9 +813,11 @@ auto lucky::vision_t::loop( ) -> void
 				else
 					local.note = resync_now ? "could not read a legal side" : "reading the position";
 			}
-			else if ( !dragging && repeats >= 2 && synced )
+			else if ( !dragging && steady_read.repeats >= 2 && synced )
 			{
-				const auto followed = tracker.observe( matched.squares );
+				const auto tracker_started = std::chrono::steady_clock::now( );
+				const auto followed		   = tracker.observe( matched.squares );
+				tracker_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - tracker_started ).count( ) );
 				if ( followed )
 					submit_ours( engine, tracker, local.white_at_bottom, told_opponent );
 
@@ -856,14 +871,18 @@ auto lucky::vision_t::loop( ) -> void
 			published.suggest		  = local.suggest;
 		}
 
-		last_loop = std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - loop_started ).count( );
+		loop_span.add( std::chrono::duration_cast< std::chrono::microseconds >( std::chrono::steady_clock::now( ) - loop_started ).count( ) );
 
 		if ( ++timing_tick >= 20 )
 		{
 			timing_tick = 0;
-			spdlog::info( "timing capture {}us diff {}us infer {}us loop {}us dirty {}", last_capture, last_diff, last_infer, last_loop, last_dirty );
+			spdlog::info( "timing avg/p95 us bind {}/{} capture {}/{} copy {}/{} diff {}/{} infer {}/{} template {}/{} settle {}/{} tracker {}/{} loop {}/{} dirty {}", bind_span.average( ), bind_span.p95( ), capture_span.average( ), capture_span.p95( ), copy_span.average( ), copy_span.p95( ), diff_span.average( ), diff_span.p95( ), infer_span.average( ), infer_span.p95( ), template_span.average( ), template_span.p95( ), settle_span.average( ), settle_span.p95( ), tracker_span.average( ), tracker_span.p95( ), loop_span.average( ), loop_span.p95( ), last_dirty );
 		}
 
-		std::this_thread::sleep_until( next );
+		const auto now = std::chrono::steady_clock::now( );
+		next		   = next_sample( now, next, std::chrono::milliseconds( 50 ) );
+
+		if ( running.load( ) )
+			std::this_thread::sleep_until( next );
 	}
 }

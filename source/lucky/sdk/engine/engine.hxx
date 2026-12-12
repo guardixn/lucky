@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -19,7 +20,7 @@ namespace lucky
 {
 	struct ranked_move_t
 	{
-		int rank = 0;
+		int rank  = 0;
 		int depth = 0;
 
 		std::string san;
@@ -59,7 +60,8 @@ namespace lucky
 		auto start( ) -> bool;
 		auto stop( ) -> void;
 		auto set_options( ) -> void;
-		auto submit( std::string fen, int legal_moves ) -> void;
+		auto submit( std::string fen, int legal_moves, bool force = false ) -> void;
+		auto recover( ) -> bool;
 		auto snapshot( ) const -> analysis_t;
 
 	private:
@@ -69,6 +71,7 @@ namespace lucky
 			{
 				options,
 				go,
+				halt,
 				quit
 			};
 
@@ -105,14 +108,26 @@ namespace lucky
 
 		std::string carry;
 		settings_t options { };
+
 		bool options_dirty = true;
 		bool searching	   = false;
 		bool stop_sent	   = false;
 		bool waiting_ready = false;
+
 		std::string desired_fen;
-		int desired_multipv	 = 8;
-		int applied_multipv	 = 0;
+		std::string active_fen;
+		std::string done_fen;
+		int desired_multipv = 8;
+		int applied_multipv = 0;
+		int done_lines		= 0;
+		bool done_valid		= false;
+		bool hold_search	= false;
+		int deaths			= 0;
+		int backoff_ms		= 200;
+		std::chrono::steady_clock::time_point next_retry { };
+
 		std::string applied_net;
+
 		std::uint64_t search = 0;
 		analysis_t analysis { };
 		std::deque< command_t > queue;

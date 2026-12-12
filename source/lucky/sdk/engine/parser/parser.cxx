@@ -1,86 +1,81 @@
 #include <sdk/engine/parser/parser.hxx>
 
 #if defined( _MSC_VER )
-#pragma warning( push, 0 )
+	#pragma warning( push, 0 )
 #endif
 #include <chess.hpp>
 #if defined( _MSC_VER )
-#pragma warning( pop )
+	#pragma warning( pop )
 #endif
 
 #include <charconv>
 #include <utility>
 
-	static auto token_int( const std::string_view text, int& out ) -> bool
+static auto token_int( const std::string_view text, int& out ) -> bool
+{
+	const auto* begin = text.data( );
+	const auto* end	  = begin + text.size( );
+
+	auto value		  = 0;
+	const auto result = std::from_chars( begin, end, value );
+	if ( result.ec != std::errc( ) || result.ptr != end )
+		return false;
+
+	out = value;
+	return true;
+}
+
+static auto token_u64( const std::string_view text, std::uint64_t& out ) -> bool
+{
+	const auto* begin = text.data( );
+	const auto* end	  = begin + text.size( );
+
+	std::uint64_t value = 0;
+	const auto result	= std::from_chars( begin, end, value );
+	if ( result.ec != std::errc( ) || result.ptr != end )
+		return false;
+
+	out = value;
+	return true;
+}
+
+static auto split( const std::string_view line ) -> std::vector< std::string_view >
+{
+	std::vector< std::string_view > tokens;
+	std::size_t cursor = 0;
+
+	while ( cursor < line.size( ) )
 	{
-		const auto* begin = text.data( );
-		const auto* end	  = begin + text.size( );
-		auto value = 0;
-		const auto result = std::from_chars( begin, end, value );
+		while ( cursor < line.size( ) && line[ cursor ] == ' ' )
+			++cursor;
 
-		if ( result.ec != std::errc( ) || result.ptr != end )
-			return false;
+		if ( cursor >= line.size( ) )
+			break;
 
-		out = value;
-		return true;
+		const auto start = cursor;
+
+		while ( cursor < line.size( ) && line[ cursor ] != ' ' )
+			++cursor;
+
+		tokens.emplace_back( line.substr( start, cursor - start ) );
 	}
 
-	static auto token_u64( const std::string_view text, std::uint64_t& out ) -> bool
-	{
-		const auto* begin = text.data( );
-		const auto* end	  = begin + text.size( );
-		std::uint64_t value = 0;
-		const auto result	= std::from_chars( begin, end, value );
+	return tokens;
+}
 
-		if ( result.ec != std::errc( ) || result.ptr != end )
-			return false;
-
-		out = value;
-		return true;
-	}
-
-	static auto split( const std::string_view line ) -> std::vector< std::string_view >
-	{
-		std::vector< std::string_view > tokens;
-		std::size_t cursor = 0;
-
-		while ( cursor < line.size( ) )
-		{
-			while ( cursor < line.size( ) && line[ cursor ] == ' ' )
-				++cursor;
-
-			if ( cursor >= line.size( ) )
-				break;
-
-			const auto start = cursor;
-
-			while ( cursor < line.size( ) && line[ cursor ] != ' ' )
-				++cursor;
-
-			tokens.emplace_back( line.substr( start, cursor - start ) );
-		}
-
-		return tokens;
-	}
-
-	static auto is_legal( const chess::Board& board, const std::string_view uci ) -> chess::Move
-	{
-		const auto parsed = chess::uci::uciToMove( board, uci );
-
-		if ( parsed == chess::Move::NO_MOVE )
-			return chess::Move::NO_MOVE;
-
-		chess::Movelist moves;
-		chess::movegen::legalmoves( moves, board );
-
-		for ( auto index = 0; index < moves.size( ); ++index )
-		{
-			if ( chess::uci::moveToUci( moves[ index ] ) == uci )
-				return moves[ index ];
-		}
-
+static auto match_move( const chess::Movelist& moves, const chess::Move parsed ) -> chess::Move
+{
+	if ( parsed == chess::Move::NO_MOVE )
 		return chess::Move::NO_MOVE;
+
+	for ( auto index = 0; index < moves.size( ); ++index )
+	{
+		if ( moves[ index ] == parsed )
+			return moves[ index ];
 	}
+
+	return chess::Move::NO_MOVE;
+}
 
 auto lucky::parse_line( const std::string_view line ) -> parsed_line_t
 {
@@ -100,16 +95,28 @@ auto lucky::parse_line( const std::string_view line ) -> parsed_line_t
 
 	if ( line.rfind( "bestmove", 0 ) == 0 )
 	{
-		parsed.bestmove = true;
+		parsed.bestmove	  = true;
+		const auto tokens = split( line );
+
+		if ( tokens.size( ) >= 2 && tokens[ 1 ] != "none" )
+			parsed.best = std::string( tokens[ 1 ] );
+
+		if ( tokens.size( ) >= 4 && tokens[ 2 ] == "ponder" )
+			parsed.ponder = std::string( tokens[ 3 ] );
+
 		return parsed;
 	}
 
 	if ( line.rfind( "info", 0 ) != 0 )
 		return parsed;
 
-	parsed.info			 = true;
-	const auto tokens	 = split( line );
-	auto reading_pv = false;
+	const auto tokens = split( line );
+
+	if ( tokens.size( ) >= 2 && tokens[ 1 ] == "string" )
+		return parsed;
+
+	parsed.info = true;
+	auto reading_pv	  = false;
 
 	for ( std::size_t index = 0; index < tokens.size( ); ++index )
 	{
@@ -155,15 +162,12 @@ auto lucky::parse_line( const std::string_view line ) -> parsed_line_t
 			reading_pv = true;
 	}
 
-	if ( parsed.multipv < 1 )
-		parsed.multipv = 1;
-
 	return parsed;
 }
 
 auto lucky::to_ranked( const std::string_view fen, const parsed_line_t& line ) -> std::optional< ranked_move_t >
 {
-	if ( !line.has_score || line.pv.empty( ) || line.bounded )
+	if ( !line.has_score || line.pv.empty( ) || line.bounded || line.depth <= 0 || line.multipv < 1 || line.multipv > 4 )
 		return std::nullopt;
 
 	chess::Board board( fen );
@@ -177,7 +181,9 @@ auto lucky::to_ranked( const std::string_view fen, const parsed_line_t& line ) -
 
 	for ( std::size_t index = 0; index < line.pv.size( ); ++index )
 	{
-		const auto move = is_legal( board, line.pv[ index ] );
+		chess::Movelist moves;
+		chess::movegen::legalmoves( moves, board );
+		const auto move = match_move( moves, chess::uci::uciToMove( board, line.pv[ index ] ) );
 
 		if ( move == chess::Move::NO_MOVE )
 			break;

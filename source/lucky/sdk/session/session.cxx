@@ -115,11 +115,11 @@ auto lucky::session_t::run( void* instance ) -> int
 
 		const auto snap = engine.snapshot( );
 
-		if ( snap.status == "engine stopped" )
+		if ( snap.status == "engine stopped" || snap.status == "engine failed to start" )
 		{
 			const auto path = settings.stockfish.empty( ) ? resolved : settings.stockfish;
 
-			if ( !engine.start( ) )
+			if ( !engine.recover( ) )
 				spdlog::error( "{}", engine.snapshot( ).status );
 			else
 			{

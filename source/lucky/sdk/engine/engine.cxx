@@ -69,7 +69,7 @@ auto lucky::engine_t::read_some( ) -> bool
 
 	char buffer[ 1024 ];
 	const auto ask = available > sizeof( buffer ) ? static_cast< DWORD >( sizeof( buffer ) ) : available;
-	DWORD got		= 0;
+	DWORD got	   = 0;
 	if ( ReadFile( stdout_read, buffer, ask, &got, nullptr ) == FALSE || got == 0 )
 		return false;
 
@@ -113,12 +113,12 @@ auto lucky::engine_t::wait_for( const std::string_view token, const std::uint32_
 
 auto lucky::engine_t::send_options( const settings_t& opt, const int lines ) -> void
 {
-	const auto elo = std::clamp( opt.elo, 1320, 3190 );
+	const auto elo	   = std::clamp( opt.elo, 1320, 3190 );
 	const auto threads = std::clamp( opt.threads, 1, 128 );
-	const auto hash = std::clamp( opt.hash_mb, 1, 4096 );
+	const auto hash	   = std::clamp( opt.hash_mb, 1, 4096 );
 	const auto multipv = std::clamp( lines, 1, 4 );
-	const auto file = opt.net.empty( ) ? std::string( default_net ) : opt.net;
-	const auto net	= std::filesystem::path( file ).has_parent_path( ) ? file : std::string( "nnue/" ) + file;
+	const auto file	   = opt.net.empty( ) ? std::string( default_net ) : opt.net;
+	const auto net	   = std::filesystem::path( file ).has_parent_path( ) ? file : std::string( "nnue/" ) + file;
 
 	if ( opt.uncapped )
 		write_line( "setoption name UCI_LimitStrength value false" );
@@ -151,7 +151,7 @@ auto lucky::engine_t::begin_search( ) -> void
 		opt	  = options;
 		lines = desired_multipv;
 		dirty = options_dirty || applied_multipv != desired_multipv;
-		if ( fen.empty( ) )
+		if ( fen.empty( ) || hold_search )
 			return;
 
 		if ( dirty )
@@ -179,6 +179,7 @@ auto lucky::engine_t::begin_search( ) -> void
 	const std::lock_guard lock( gate );
 	searching			   = true;
 	stop_sent			   = false;
+	active_fen			   = fen;
 	analysis.searching	   = true;
 	analysis.fen		   = fen;
 	analysis.white_to_move = white_to_move( fen );
@@ -211,18 +212,31 @@ auto lucky::engine_t::on_line( const std::string& line ) -> void
 	if ( parsed.bestmove )
 	{
 		auto restart = false;
-		auto lines = 0;
-		auto depth = 0;
+		auto lines	 = 0;
+		auto depth	 = 0;
 		{
 			const std::lock_guard lock( gate );
 			searching		   = false;
 			analysis.searching = false;
-			if ( analysis.status == "searching" )
-				analysis.status = "ready";
+			const auto finished = analysis.fen;
+			const auto keep		= !stop_sent && !hold_search && !finished.empty( ) && finished == desired_fen;
+
+			if ( keep )
+			{
+				done_fen	= finished;
+				done_lines	= desired_multipv;
+				done_valid	= true;
+				deaths		= 0;
+				backoff_ms	= 200;
+				next_retry	= { };
+
+				if ( analysis.status == "searching" )
+					analysis.status = "ready";
+			}
 
 			lines	  = analysis.line_count;
 			depth	  = analysis.depth;
-			restart	  = stop_sent || ( !desired_fen.empty( ) && desired_fen != analysis.fen );
+			restart	  = !hold_search && ( stop_sent || ( !desired_fen.empty( ) && desired_fen != finished ) );
 			stop_sent = false;
 		}
 
@@ -264,12 +278,24 @@ auto lucky::engine_t::on_line( const std::string& line ) -> void
 	if ( analysis.fen != fen )
 		return;
 
-	if ( static_cast< int >( analysis.moves.size( ) ) < ranked->rank )
-		analysis.moves.resize( static_cast< std::size_t >( ranked->rank ) );
+	auto replaced = false;
 
-	analysis.moves[ static_cast< std::size_t >( ranked->rank - 1 ) ] = *ranked;
-	analysis.line_count												 = std::min( 4, static_cast< int >( analysis.moves.size( ) ) );
-	analysis.depth													 = std::max( analysis.depth, ranked->depth );
+	for ( auto& move : analysis.moves )
+	{
+		if ( move.rank != ranked->rank )
+			continue;
+
+		move	  = *ranked;
+		replaced  = true;
+		break;
+	}
+
+	if ( !replaced )
+		analysis.moves.push_back( *ranked );
+
+	std::sort( analysis.moves.begin( ), analysis.moves.end( ), [ ]( const ranked_move_t& left, const ranked_move_t& right ) { return left.rank < right.rank; } );
+	analysis.line_count = static_cast< int >( analysis.moves.size( ) );
+	analysis.depth		= analysis.moves.empty( ) ? 0 : analysis.moves.front( ).depth;
 	if ( parsed.nps > 0 )
 		analysis.nps = parsed.nps;
 }
@@ -285,13 +311,19 @@ auto lucky::engine_t::pump( ) -> void
 	command_t options_command { };
 	command_t go_command { };
 	auto have_options = false;
-	auto have_go = false;
-	auto quit = false;
+	auto have_go	  = false;
+	auto halt		  = false;
+	auto quit		  = false;
 
-	for (auto& command : local )
+	for ( auto& command : local )
 	{
 		if ( command.type == command_t::kind::quit )
 			quit = true;
+		else if ( command.type == command_t::kind::halt )
+		{
+			halt	= true;
+			have_go = false;
+		}
 		else if ( command.type == command_t::kind::options )
 		{
 			options_command = std::move( command );
@@ -301,6 +333,7 @@ auto lucky::engine_t::pump( ) -> void
 		{
 			go_command = std::move( command );
 			have_go	   = true;
+			halt	   = false;
 		}
 	}
 
@@ -310,7 +343,7 @@ auto lucky::engine_t::pump( ) -> void
 		return;
 	}
 
-	auto should_stop = false;
+	auto should_stop  = false;
 	auto should_start = false;
 	{
 		const std::lock_guard lock( gate );
@@ -329,7 +362,15 @@ auto lucky::engine_t::pump( ) -> void
 			desired_multipv = go_command.multipv;
 		}
 
-		if ( ( have_options || have_go ) && searching )
+		if ( halt && !have_go )
+			hold_search = true;
+
+		if ( halt && searching && !stop_sent )
+		{
+			stop_sent	= true;
+			should_stop = true;
+		}
+		else if ( ( have_options || have_go ) && searching )
 		{
 			if ( !stop_sent )
 			{
@@ -337,7 +378,7 @@ auto lucky::engine_t::pump( ) -> void
 				should_stop = true;
 			}
 		}
-		else if ( ( have_options || have_go ) && !searching && !desired_fen.empty( ) )
+		else if ( !halt && ( have_options || have_go ) && !searching && !desired_fen.empty( ) && !hold_search )
 			should_start = true;
 	}
 
@@ -543,9 +584,9 @@ auto lucky::engine_t::start( ) -> bool
 	desired_multipv = std::clamp( next.lines, 1, 4 );
 	applied_multipv = 0;
 	applied_net.clear( );
-	searching		= false;
-	stop_sent		= false;
-	waiting_ready	= false;
+	searching	  = false;
+	stop_sent	  = false;
+	waiting_ready = false;
 	carry.clear( );
 	handshake_done = false;
 	handshake_ok   = false;
@@ -616,7 +657,31 @@ auto lucky::engine_t::set_options( ) -> void
 	queue.push_back( std::move( command ) );
 }
 
-auto lucky::engine_t::submit( std::string fen, const int legal_moves ) -> void
+auto lucky::engine_t::recover( ) -> bool
+{
+	{
+		const std::lock_guard lock( gate );
+
+		if ( deaths >= 5 )
+		{
+			analysis.status = "engine failed";
+			return false;
+		}
+
+		const auto now = std::chrono::steady_clock::now( );
+
+		if ( now < next_retry )
+			return false;
+
+		++deaths;
+		next_retry = now + std::chrono::milliseconds( backoff_ms );
+		backoff_ms = std::min( 3200, backoff_ms * 2 );
+	}
+
+	return start( );
+}
+
+auto lucky::engine_t::submit( std::string fen, const int legal_moves, const bool force ) -> void
 {
 	const std::lock_guard lock( gate );
 	if ( !handshake_ok )
@@ -624,17 +689,39 @@ auto lucky::engine_t::submit( std::string fen, const int legal_moves ) -> void
 
 	if ( legal_moves <= 0 )
 	{
+		hold_search			= true;
+		done_valid			= false;
+		desired_fen			= fen;
 		analysis.status		= "no legal moves";
 		analysis.searching	= false;
 		analysis.fen		= std::move( fen );
 		analysis.line_count = 0;
 		analysis.moves.clear( );
+
+		if ( searching )
+		{
+			command_t command;
+			command.type = command_t::kind::halt;
+			queue.push_back( std::move( command ) );
+		}
+
 		return;
 	}
 
 	const auto lines = std::clamp( options.lines, 1, 4 );
-	if ( fen == desired_fen && searching && lines == desired_multipv )
+
+	if ( fen != desired_fen || lines != desired_multipv || force )
+		done_valid = false;
+
+	if ( !force && done_valid && fen == done_fen && lines == done_lines && !searching && desired_fen == fen )
 		return;
+
+	if ( !force && searching && active_fen == fen && lines == desired_multipv && desired_fen == fen && !stop_sent )
+		return;
+
+	hold_search		= false;
+	desired_fen		= fen;
+	desired_multipv = lines;
 
 	command_t command;
 	command.type	= command_t::kind::go;

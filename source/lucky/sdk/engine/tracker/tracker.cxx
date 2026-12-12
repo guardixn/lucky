@@ -70,23 +70,9 @@
 				placement.push_back( '/' );
 		}
 
-		std::string rights;
-
-		if ( squares[ 4 ] == 'K' && squares[ 7 ] == 'R' )
-			rights.push_back( 'K' );
-		if ( squares[ 4 ] == 'K' && squares[ 0 ] == 'R' )
-			rights.push_back( 'Q' );
-		if ( squares[ 60 ] == 'k' && squares[ 63 ] == 'r' )
-			rights.push_back( 'k' );
-		if ( squares[ 60 ] == 'k' && squares[ 56 ] == 'r' )
-			rights.push_back( 'q' );
-		if ( rights.empty( ) )
-			rights = "-";
-
 		auto fen = placement;
 		fen += white_to_move ? " w " : " b ";
-		fen += rights;
-		fen += " - 0 1";
+		fen += "- - 0 1";
 		return fen;
 	}
 
@@ -392,19 +378,34 @@ auto lucky::tracker_t::remember( ) -> void
 
 auto lucky::tracker_t::restore( const std::array< char, 64 >& squares ) -> bool
 {
+	auto found = -1;
+	std::string seen;
+
 	for ( auto index = past_count - 1; index >= 0; --index )
 	{
 		if ( past[ static_cast< std::size_t >( index ) ].squares != squares )
 			continue;
 
-		fen		   = past[ static_cast< std::size_t >( index ) ].fen;
-		current	   = past[ static_cast< std::size_t >( index ) ].squares;
-		past_count = index;
-		note	   = "synced";
-		return true;
+		const auto& stored = past[ static_cast< std::size_t >( index ) ].fen;
+
+		if ( found >= 0 && stored != seen )
+			return false;
+
+		if ( found < 0 )
+		{
+			found = index;
+			seen  = stored;
+		}
 	}
 
-	return false;
+	if ( found < 0 )
+		return false;
+
+	fen		   = past[ static_cast< std::size_t >( found ) ].fen;
+	current	   = past[ static_cast< std::size_t >( found ) ].squares;
+	past_count = found;
+	note	   = "synced";
+	return true;
 }
 
 auto lucky::tracker_t::in_past( const std::array< char, 64 >& squares ) const -> bool
@@ -574,10 +575,10 @@ auto lucky::tracker_t::reset_start( ) -> void
 
 auto lucky::tracker_t::resync( const std::array< char, 64 >& squares, const bool white_to_move ) -> bool
 {
-	if ( king_count( squares, 'K' ) != 1 || king_count( squares, 'k' ) != 1 )
+	if ( !turn_ok( squares, white_to_move ) )
 	{
 		sync = sync_state::unsynced;
-		note  = "need both kings";
+		note = king_count( squares, 'K' ) != 1 || king_count( squares, 'k' ) != 1 ? "need both kings" : "invalid position";
 		return false;
 	}
 
@@ -671,13 +672,13 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 
 		if ( cooling( ) && ( ( have_skip && squares == skip ) || in_past( squares ) ) )
 		{
-			note = "synced";
+			note = "holding the last position";
 			return false;
 		}
 
 		if ( held_set && squares == held )
 		{
-			note = "synced";
+			note = "holding the last position";
 			return false;
 		}
 
@@ -715,13 +716,13 @@ auto lucky::tracker_t::observe( const std::array< char, 64 >& squares ) -> bool
 
 		held	 = squares;
 		held_set = true;
-		note	 = "synced";
+		note	 = "holding the last position";
 		return false;
 	}
 	catch ( const std::exception& failed )
 	{
 		spdlog::error( "tracker {}", failed.what( ) );
-		note = "synced";
+		note = "holding the last position";
 		return false;
 	}
 }

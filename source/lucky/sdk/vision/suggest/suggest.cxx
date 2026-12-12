@@ -412,18 +412,5 @@ auto lucky::suggest_board( const std::uint8_t* bgra, const int width, const int 
 	const auto full_w = std::max( 0, ( right - left ) * scale );
 	const auto full_h = std::max( 0, ( bottom - top ) * scale );
 
-	if ( full_w < 64 || full_h < 64 )
-		return box;
-
-	const auto ratio = static_cast< float >( full_w ) / static_cast< float >( full_h );
-
-	if ( std::fabs( 1.f - ratio ) > 0.05f )
-		return box;
-
-	box.x	   = std::clamp( left * scale, 0, width - 1 );
-	box.y	   = std::clamp( top * scale, 0, height - 1 );
-	box.width  = std::min( full_w, width - box.x );
-	box.height = std::min( full_h, height - box.y );
-	box.ok	   = box.width >= 64 && box.height >= 64;
-	return box;
+	return fitted_box( left * scale, top * scale, full_w, full_h, width, height );
 }
