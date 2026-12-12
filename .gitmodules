@@ -1,21 +1,21 @@
 [submodule "source/lucky/third_party/stockfish"]
-	path = source/lucky/third_party/stockfish
+	path = source/lucky/third_party/engines/stockfish
 	url = https://github.com/official-stockfish/Stockfish.git
 [submodule "source/lucky/third_party/chess-library"]
 	path = source/lucky/third_party/chess-library
 	url = https://github.com/Disservin/chess-library.git
 [submodule "source/lucky/third_party/lc0"]
-	path = source/lucky/third_party/lc0
+	path = source/lucky/third_party/engines/lc0
 	url = https://github.com/LeelaChessZero/lc0.git
 [submodule "source/lucky/third_party/berserk"]
-	path = source/lucky/third_party/berserk
+	path = source/lucky/third_party/engines/berserk
 	url = https://github.com/jhonnold/berserk.git
 [submodule "source/lucky/third_party/caissa"]
-	path = source/lucky/third_party/caissa
+	path = source/lucky/third_party/engines/caissa
 	url = https://github.com/Witek902/Caissa.git
 [submodule "source/lucky/third_party/obsidian"]
-	path = source/lucky/third_party/obsidian
+	path = source/lucky/third_party/engines/obsidian
 	url = https://github.com/gab8192/Obsidian.git
 [submodule "source/lucky/third_party/plentychess"]
-	path = source/lucky/third_party/plentychess
+	path = source/lucky/third_party/engines/plentychess
 	url = https://github.com/Yoshie2000/PlentyChess.git

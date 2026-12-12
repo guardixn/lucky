@@ -47,7 +47,7 @@ build.bat
 build.bat release
 ```
 
-`build.bat` with no argument is the dev preset. It is a Release build with debug info. The executable and `stockfish.exe` land in `build\files\dev`. Stockfish nets land in `build\files\dev\nnue`. The release preset lands in `build\files\release`.
+`build.bat` with no argument is the dev preset. It is a Release build with debug info. The executable and `stockfish.exe` land in `build\files\dev`. Stockfish's net and the Maia weights are downloaded into `build\files\dev\engines\networks`. The release preset lands in `build\files\release`.
 
 The first configure builds the vcpkg libraries, including OpenCV with the DNN module. That takes a while. Later builds only recompile lucky.
 
@@ -81,7 +81,7 @@ Headers live in `namespace lucky`. A function written in a `.cxx` file is `lucky
 
 Linux and macOS are the two ports that would help. A capture backend that can read one window, and a window backend that can draw the panel and the click-through arrows, are enough to move the rest across. The Win32 and Direct3D 11 code should stay behind that boundary instead of being copied into ifdefs through the vision and engine code.
 
-Stockfish in `third_party/stockfish` and chess-library stay as their authors shipped them. Stockfish 19 nets live in `third_party/nnue` because that repository downloads them instead of storing them. The build copies that folder next to the executable, and the Engine tab lists whatever is in it.
+Stockfish in `third_party/engines/stockfish` and chess-library stay as their authors shipped them. The build downloads the default Stockfish 19 net and the Maia weights into `engines/networks`. Berserk, Obsidian, PlentyChess, and Caissa download the networks they embed. The Engine tab lists whatever `.nnue` and `.pb.gz` files are there.
 
 ## License
 

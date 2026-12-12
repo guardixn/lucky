@@ -6,7 +6,7 @@ chess-luck is GPL-3.0-or-later. The programs and libraries below stay under the 
 
 | Piece | Where | License |
 | --- | --- | --- |
-| [Stockfish](https://github.com/official-stockfish/Stockfish) | `source/lucky/third_party/stockfish` (tag sf_19) | GPL-3.0-or-later. See `Copying.txt` in that directory. Nets in `source/lucky/third_party/nnue` are the Stockfish 19 architecture, CC0, from the Stockfish network repository. |
+| [Stockfish](https://github.com/official-stockfish/Stockfish) | `source/lucky/third_party/engines/stockfish` (tag sf_19) | GPL-3.0-or-later. See `Copying.txt` in that directory. The default net `nn-1a298aa575a0.nnue` is downloaded at build time from the Stockfish network repository, CC0. |
 | [chess-library](https://github.com/Disservin/chess-library) | `source/lucky/third_party/chess-library` (0.9.12) | MIT. Copyright (c) 2023 disservin. |
 
 Stockfish is built as its own executable and talked to over UCI. It is not linked into `lucky.exe`.
