@@ -11,8 +11,8 @@
 struct elo_preset_t
 {
 	const char* label = "";
-	int elo		  = 0;
-	bool uncapped = false;
+	int elo			  = 0;
+	bool uncapped	  = false;
 };
 
 static constexpr elo_preset_t elo_presets[] = {
@@ -70,10 +70,10 @@ static auto list_nets( const std::string& selected ) -> std::vector< std::string
 
 static auto draw_lines( lucky::view_t& view ) -> void
 {
-	const auto* live	  = view.live;
-	const auto* status = live != nullptr ? live->status.c_str( ) : "stopped";
+	const auto* live	 = view.live;
+	const auto* status	 = live != nullptr ? live->status.c_str( ) : "stopped";
 	const auto searching = live != nullptr && live->searching;
-	const auto color = view.synced ? ImVec4( 0.45f, 0.85f, 0.5f, 1.f ) : ImVec4( 0.95f, 0.45f, 0.4f, 1.f );
+	const auto color	 = view.synced ? ImVec4( 0.45f, 0.85f, 0.5f, 1.f ) : ImVec4( 0.95f, 0.45f, 0.4f, 1.f );
 
 	ImGui::TextColored( color, "%s", view.note.c_str( ) );
 	ImGui::SameLine( );
@@ -113,7 +113,7 @@ static auto draw_lines( lucky::view_t& view ) -> void
 	if ( view.preview != nullptr && view.preview_width > 0 && view.preview_height > 0 )
 	{
 		const auto max_side = 300.f;
-		const auto scale = max_side / static_cast< float >( std::max( view.preview_width, view.preview_height ) );
+		const auto scale	= max_side / static_cast< float >( std::max( view.preview_width, view.preview_height ) );
 		const ImVec2 size( static_cast< float >( view.preview_width ) * scale, static_cast< float >( view.preview_height ) * scale );
 		ImGui::Image( ( ImTextureID )( intptr_t )view.preview, size );
 	}
@@ -121,7 +121,7 @@ static auto draw_lines( lucky::view_t& view ) -> void
 
 static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> void
 {
-	auto& config = *view.config;
+	auto& config	   = *view.config;
 	const auto* rating = "Custom";
 
 	for ( auto& preset : elo_presets )
@@ -138,8 +138,8 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 
 			if ( ImGui::Selectable( preset.label, selected ) )
 			{
-				config.elo		= preset.elo;
-				config.uncapped = preset.uncapped;
+				config.elo				= preset.elo;
+				config.uncapped			= preset.uncapped;
 				actions.options_changed = true;
 			}
 		}
@@ -158,7 +158,24 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::Checkbox( "Full strength", &config.uncapped ) )
 		actions.options_changed = true;
 
-	ImGui::SliderInt( "Search time ms", &config.movetime_ms, 50, 2000 );
+	ImGui::SliderInt( "Search time ms", &config.movetime_ms, 50, 5000 );
+
+	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
+		actions.options_changed = true;
+
+	if ( ImGui::Checkbox( "Keep thinking", &config.keep_thinking ) )
+		actions.options_changed = true;
+
+	ImGui::TextUnformatted( "Keep thinking searches until the position changes. Search time is used only when it is off." );
+
+	ImGui::SliderInt( "Depth cap", &config.depth_limit, 0, 30 );
+
+	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
+		actions.options_changed = true;
+
+	ImGui::TextUnformatted( "Depth cap 0 lets the search use the full time. A lower cap stays calmer while pieces are moving." );
+
+	ImGui::SliderInt( "Move overhead ms", &config.move_overhead, 0, 300 );
 
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
@@ -168,7 +185,7 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 	if ( ImGui::IsItemDeactivatedAfterEdit( ) )
 		actions.options_changed = true;
 
-	ImGui::TextUnformatted( "The green arrow is the move to play. Yellow and orange are the next tries." );
+	ImGui::TextUnformatted( "Green is the move to play. Yellow and orange are the next tries. Strength changes the move, not how big the number looks." );
 
 	ImGui::SliderInt( "Threads", &config.threads, 1, 32 );
 
@@ -191,7 +208,7 @@ static auto draw_engine( lucky::view_t& view, lucky::actions_t& actions ) -> voi
 		{
 			if ( ImGui::Selectable( name.c_str( ), name == selected ) )
 			{
-				config.net = name == lucky::default_net ? std::string { } : name;
+				config.net				= name == lucky::default_net ? std::string { } : name;
 				actions.options_changed = true;
 			}
 		}
@@ -279,7 +296,7 @@ static auto draw_overlay( lucky::view_t& view, lucky::actions_t& actions ) -> vo
 		actions.save			= true;
 	}
 
-	ImGui::TextUnformatted( "Arrows are the same size. Green is your move. The bar grows for you. Insert hides this panel." );
+	ImGui::TextUnformatted( "Green, yellow, and orange are your moves. Blue is their move, same size. Insert hides this panel." );
 }
 
 auto lucky::draw_settings( view_t& view, actions_t& actions ) -> void

@@ -62,7 +62,8 @@ namespace lucky
 		int past_count = 0;
 
 		std::array< char, 64 > held { };
-		bool held_set = false;
+		bool held_set	 = false;
+		int held_repeats = 0;
 
 		std::array< char, 64 > skip { };
 		bool have_skip = false;

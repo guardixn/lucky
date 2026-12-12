@@ -34,6 +34,14 @@ namespace lucky
 		bool has_mate = false;
 	};
 
+	inline auto player_uci( const ranked_move_t& move, const bool your_turn ) -> std::string_view
+	{
+		if ( your_turn )
+			return move.uci;
+
+		return move.reply;
+	}
+
 	struct analysis_t
 	{
 		std::string fen;

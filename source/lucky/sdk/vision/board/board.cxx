@@ -70,8 +70,8 @@ auto lucky::changed_squares( const std::uint8_t* left, const std::uint8_t* right
 		for ( auto column = 0; column < 8; ++column )
 		{
 			const auto box = square_at( column, row, width, height );
-			auto trim_x = box.width * 15 / 100;
-			auto trim_y = box.height * 15 / 100;
+			auto trim_x	   = box.width * 15 / 100;
+			auto trim_y	   = box.height * 15 / 100;
 
 			if ( trim_x < 1 )
 				trim_x = 1;
@@ -83,12 +83,12 @@ auto lucky::changed_squares( const std::uint8_t* left, const std::uint8_t* right
 				trim_y = 0;
 			}
 
-			const auto x0 = box.x + trim_x;
-			const auto x1 = box.x + box.width - trim_x;
-			const auto y0 = box.y + trim_y;
-			const auto y1 = box.y + box.height - trim_y;
+			const auto x0	 = box.x + trim_x;
+			const auto x1	 = box.x + box.width - trim_x;
+			const auto y0	 = box.y + trim_y;
+			const auto y1	 = box.y + box.height - trim_y;
 			std::int64_t sum = 0;
-			auto seen = 0;
+			auto seen		 = 0;
 
 			for ( auto y = y0; y < y1; ++y )
 			{
@@ -140,7 +140,7 @@ auto lucky::sample_square( const unsigned char* bgra, const int width, const int
 	if ( gray.cols <= border * 2 || gray.rows <= border * 2 )
 		return patch;
 
-	auto background_sum = 0.0;
+	auto background_sum	  = 0.0;
 	auto background_count = 0;
 
 	for ( auto y = 0; y < gray.rows; ++y )
@@ -160,7 +160,7 @@ auto lucky::sample_square( const unsigned char* bgra, const int width, const int
 	}
 
 	const auto background = background_count > 0 ? static_cast< float >( background_sum / background_count ) : 0.f;
-	auto center = gray( cv::Rect( border, border, gray.cols - border * 2, gray.rows - border * 2 ) );
+	auto center			  = gray( cv::Rect( border, border, gray.cols - border * 2, gray.rows - border * 2 ) );
 	cv::Scalar mean;
 	cv::Scalar deviation;
 	cv::meanStdDev( center, mean, deviation );

@@ -13,13 +13,16 @@ namespace lucky
 
 	struct settings_t
 	{
-		int elo			= 2200;
-		bool uncapped	= true;
-		int movetime_ms = 200;
-		int threads		= 4;
-		int hash_mb		= 128;
-		int lines		= 4;
-		bool all_lines	= false;
+		int elo			   = 2200;
+		bool uncapped	   = true;
+		int movetime_ms	   = 200;
+		int depth_limit	   = 0;
+		int move_overhead  = 10;
+		bool keep_thinking = true;
+		int threads		   = 4;
+		int hash_mb		   = 128;
+		int lines		   = 4;
+		bool all_lines	   = false;
 
 		float confidence	 = 0.08f;
 		bool white_at_bottom = true;
@@ -51,11 +54,13 @@ namespace lucky
 
 		auto get( ) const -> settings_t;
 		auto update( const settings_t& next ) -> void;
+
 		auto directory( ) const -> std::filesystem::path;
 
 	private:
 		std::filesystem::path root;
 		settings_t settings { };
+
 		mutable std::mutex gate;
 	};
 }

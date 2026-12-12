@@ -33,7 +33,7 @@ auto lucky::session_t::run( void* instance ) -> int
 	config.install( );
 
 	const auto directory = config.directory( );
-	auto settings = config.get( );
+	auto settings		 = config.get( );
 	const auto resolved	 = settings.stockfish.empty( ) ? ( directory / "stockfish.exe" ).string( ) : settings.stockfish;
 
 	auto& engine = engine_t::instance( );
@@ -93,16 +93,16 @@ auto lucky::session_t::run( void* instance ) -> int
 	char path_text[ 520 ] { };
 	std::snprintf( path_text, sizeof( path_text ), "%s", resolved.c_str( ) );
 	std::vector< std::uint8_t > pixels;
-	auto pixel_width = 0;
+	auto pixel_width  = 0;
 	auto pixel_height = 0;
-	auto insert_down = ( GetAsyncKeyState( VK_INSERT ) & 0x8000 ) != 0;
-	auto home_down = ( GetAsyncKeyState( VK_HOME ) & 0x8000 ) != 0;
+	auto insert_down  = ( GetAsyncKeyState( VK_INSERT ) & 0x8000 ) != 0;
+	auto home_down	  = ( GetAsyncKeyState( VK_HOME ) & 0x8000 ) != 0;
 
 	while ( renderer.begin_frame( ) )
 	{
 		const auto insert = key_hit( VK_INSERT, insert_down );
-		const auto home = key_hit( VK_HOME, home_down );
-		const auto frame = vision_t::instance( ).frame( );
+		const auto home	  = key_hit( VK_HOME, home_down );
+		const auto frame  = vision_t::instance( ).frame( );
 
 		if ( frame.frame != last_frame && !frame.bgra.empty( ) )
 		{
@@ -139,14 +139,16 @@ auto lucky::session_t::run( void* instance ) -> int
 		if ( snap.line_count > 0 )
 		{
 			const auto new_position = held.fen != snap.fen;
-			const auto fuller = snap.line_count >= held.line_count && snap.depth >= held.depth;
-			const auto complete = !snap.searching && snap.search != 0 && snap.search != held.search;
+			const auto fuller		= snap.line_count >= held.line_count && snap.depth >= held.depth;
+			const auto complete		= !snap.searching && snap.search != 0 && snap.search != held.search;
 
 			if ( new_position || fuller || complete )
 				held = snap;
 		}
 
 		if ( snap.line_count > 0 && !snap.searching && snap.search != 0 && snap.search != finished.search )
+			finished = snap;
+		else if ( settings.keep_thinking && snap.line_count > 0 && snap.fen == frame.fen && ( finished.fen != snap.fen || snap.depth > finished.depth ) )
 			finished = snap;
 
 		view_t view;
@@ -180,8 +182,8 @@ auto lucky::session_t::run( void* instance ) -> int
 
 		auto show_arrows = renderer.shown( ) && settings.has_board && settings.board_w >= 64 && settings.board_h >= 64 && !settings.window_process.empty( );
 		void* above		 = nullptr;
-		auto arrow_x = 0;
-		auto arrow_y = 0;
+		auto arrow_x	 = 0;
+		auto arrow_y	 = 0;
 
 		if ( show_arrows )
 		{
@@ -203,9 +205,9 @@ auto lucky::session_t::run( void* instance ) -> int
 		if ( frame.recognized && frame.stable )
 			settings.white_at_bottom = frame.white_at_bottom;
 
-		const auto oriented		= frame.recognized ? frame.white_at_bottom : settings.white_at_bottom;
-		const auto* shown = shown_analysis( view );
-		const auto ours = shown == nullptr || shown->white_to_move == oriented;
+		const auto oriented = frame.recognized ? frame.white_at_bottom : settings.white_at_bottom;
+		const auto* shown	= shown_analysis( view );
+		const auto ours		= shown == nullptr || shown->white_to_move == oriented;
 		arrows.present( show_arrows, above, arrow_x, arrow_y, settings.board_w, settings.board_h, shown, oriented, settings.show_reply, ours );
 
 		if ( settings.always_on_top && renderer.shown( ) )

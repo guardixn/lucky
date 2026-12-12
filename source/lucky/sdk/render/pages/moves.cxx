@@ -63,12 +63,12 @@ static auto describe( const int cp, const bool mate ) -> const char*
 		return "Equal";
 
 	if ( magnitude < 80 )
-		return cp > 0 ? "You are slightly better" : "Opponent is slightly better";
+		return cp > 0 ? "Slightly better for you" : "Slightly better for them";
 
 	if ( magnitude < 200 )
-		return cp > 0 ? "You are better" : "Opponent is better";
+		return cp > 0 ? "Better for you" : "Better for them";
 
-	return cp > 0 ? "You are winning" : "Opponent is winning";
+	return cp > 0 ? "The line is ahead for you" : "The line is ahead for them";
 }
 
 static auto paint_eval_bar( const float ours, const bool you_white ) -> void
@@ -123,17 +123,29 @@ auto lucky::draw_moves( const view_t& view ) -> void
 	}
 
 	const auto& best   = analysis->moves.front( );
-	const auto& played = your_turn || best.answer.empty( ) ? best.san : best.answer;
+	const auto& played = your_turn ? best.san : best.answer;
 	const auto eval	   = format_eval( best, your_turn );
+	char caption[ 64 ] { };
+
+	if ( your_turn )
+		std::snprintf( caption, sizeof( caption ), "Your move, depth %d", best.depth );
+	else if ( played.empty( ) )
+		std::snprintf( caption, sizeof( caption ), "Their turn" );
+	else
+		std::snprintf( caption, sizeof( caption ), "Your answer, depth %d", best.depth );
 
 	ImGui::SetWindowFontScale( 1.35f );
-	ImGui::TextColored( ImVec4( 0.45f, 0.86f, 0.48f, 1.f ), "%s", played.c_str( ) );
+
+	if ( !played.empty( ) )
+		ImGui::TextColored( ImVec4( 0.45f, 0.86f, 0.48f, 1.f ), "%s", played.c_str( ) );
+	else
+		ImGui::TextUnformatted( "..." );
 
 	ImGui::SameLine( );
 
 	ImGui::TextUnformatted( eval.c_str( ) );
 	ImGui::SetWindowFontScale( 1.f );
-	ImGui::TextUnformatted( your_turn ? "Your move" : "Their move, this is your answer" );
+	ImGui::TextUnformatted( caption );
 	ImGui::TextUnformatted( describe( your_cp, your_mate ) );
 
 	paint_eval_bar( ours, you_white );
@@ -166,8 +178,12 @@ auto lucky::draw_moves( const view_t& view ) -> void
 			ImGui::Text( "%d/%d", index + 1, move.depth );
 			ImGui::TableNextColumn( );
 
-			const auto& cell = your_turn || move.answer.empty( ) ? move.san : move.answer;
-			ImGui::TextUnformatted( cell.c_str( ) );
+			const auto& cell = your_turn ? move.san : move.answer;
+
+			if ( cell.empty( ) )
+				ImGui::TextUnformatted( "-" );
+			else
+				ImGui::TextUnformatted( cell.c_str( ) );
 			ImGui::TableNextColumn( );
 
 			const auto row = format_eval( move, your_turn );

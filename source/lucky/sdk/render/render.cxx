@@ -111,7 +111,7 @@ auto lucky::renderer_t::create( void* instance, const bool topmost ) -> bool
 	description.SwapEffect		  = DXGI_SWAP_EFFECT_DISCARD;
 
 	const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0 };
-	auto chosen = D3D_FEATURE_LEVEL_11_0;
+	auto chosen						 = D3D_FEATURE_LEVEL_11_0;
 
 	if ( FAILED( D3D11CreateDeviceAndSwapChain( nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &description, &swap, &device, &chosen, &context ) ) )
 	{

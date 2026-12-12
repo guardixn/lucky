@@ -160,6 +160,14 @@ static auto test_parser( ) -> void
 
 	const auto ranked = lucky::to_ranked( "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", info );
 	check( ranked && ranked->uci == "e2e4" && ranked->san == "e4" && !ranked->line.empty( ), "parser legal pv" );
+
+	lucky::ranked_move_t shown;
+	shown.uci	= "d7d5";
+	shown.reply = "e2e4";
+	check( lucky::player_uci( shown, false ) == "e2e4", "user move on their turn" );
+	check( lucky::player_uci( shown, true ) == "d7d5", "user move on your turn" );
+	shown.reply.clear( );
+	check( lucky::player_uci( shown, false ).empty( ), "opponent move is not yours" );
 }
 
 static auto test_geometry( ) -> void
@@ -186,7 +194,7 @@ static auto test_geometry( ) -> void
 	{
 		for ( auto x = 3; x < 17; ++x )
 		{
-			const auto pixel = ( static_cast< std::size_t >( y ) * 128 + static_cast< std::size_t >( x ) ) * 4;
+			const auto pixel   = ( static_cast< std::size_t >( y ) * 128 + static_cast< std::size_t >( x ) ) * 4;
 			other[ pixel ]	   = 220;
 			other[ pixel + 1 ] = 220;
 			other[ pixel + 2 ] = 220;
@@ -204,10 +212,10 @@ static auto test_geometry( ) -> void
 	check( lucky::changed_squares( nullptr, nullptr, 128, 128, dirty ) == 64, "vision lost squares rescan" );
 
 	lucky::settings_t settings;
-	settings.board_x = 12;
-	settings.board_y = 34;
-	settings.board_w = 80;
-	settings.board_h = 80;
+	settings.board_x	 = 12;
+	settings.board_y	 = 34;
+	settings.board_w	 = 80;
+	settings.board_h	 = 80;
 	const auto suggested = lucky::suggest_board( blank.data( ), 128, 128 );
 	check( settings.board_x == 12 && settings.board_y == 34 && settings.board_w == 80 && settings.board_h == 80 && suggested.width >= 0, "vision suggestion keeps placement" );
 }
@@ -279,15 +287,40 @@ static auto test_tracker( ) -> void
 	check( tracker.observe( squares_from( answered ) ) && tracker.fen == answered, "tracker two ply" );
 
 	tracker.reset_start( );
+	check( tracker.observe( squares_from( e4 ) ), "tracker before noisy pair" );
+	auto noisy = squares_from( e4 );
+	noisy[ 8 ]	 = '.';
+	noisy[ 9 ]	 = '.';
+	noisy[ 10 ]	 = '.';
+	noisy[ 16 ]	 = 'P';
+	noisy[ 17 ]	 = 'P';
+	noisy[ 18 ]	 = 'P';
+	const auto parked = tracker.fen;
+	check( !tracker.observe( noisy ) && tracker.fen == parked, "tracker noisy pair stays put" );
+
+	auto stuck = squares_from( e4 );
+	stuck[ 3 ]	= '.';
+	stuck[ 24 ] = 'Q';
+	auto caught = false;
+
+	for ( auto step = 0; step < 8; ++step )
+	{
+		if ( tracker.observe( stuck ) && tracker.note == "resynced" )
+			caught = true;
+	}
+
+	check( caught, "tracker catch up after hold" );
+
+	tracker.reset_start( );
 	check( tracker.observe( squares_from( e4 ) ), "tracker before undo" );
 	check( tracker.observe( squares_from( d5 ) ), "tracker undo reply" );
 	std::this_thread::sleep_for( std::chrono::milliseconds( 3200 ) );
 	check( tracker.observe( squares_from( e4 ) ) && tracker.fen == e4, "tracker undo" );
 
 	tracker.reset_start( );
-	auto fen_now = start;
+	auto fen_now		= start;
 	const char* dance[] = { "e2e4", "e7e5", "e1e2", "e8e7", "e2e1", "e7e8", "g1f3", "b8c6", "f1c4", "d7d6" };
-	auto setup = true;
+	auto setup			= true;
 
 	for ( const auto uci : dance )
 	{
@@ -299,9 +332,9 @@ static auto test_tracker( ) -> void
 	}
 
 	check( setup, "tracker ambiguous setup" );
-	auto same = start;
-	same	  = after( same, "e2e4" );
-	same	  = after( same, "e7e5" );
+	auto same		= start;
+	same			= after( same, "e2e4" );
+	same			= after( same, "e7e5" );
 	const auto kept = tracker.fen;
 	std::this_thread::sleep_for( std::chrono::milliseconds( 3200 ) );
 	check( !tracker.observe( squares_from( same ) ) && tracker.fen == kept && tracker.note == "holding the last position", "tracker ambiguous history" );
@@ -313,9 +346,9 @@ static auto test_tracker( ) -> void
 
 	std::array< char, 64 > bad { };
 	bad.fill( '.' );
-	bad[ 4 ]  = 'K';
-	bad[ 60 ] = 'k';
-	bad[ 0 ]  = 'P';
+	bad[ 4 ]			= 'K';
+	bad[ 60 ]			= 'k';
+	bad[ 0 ]			= 'P';
 	const auto kept_fen = tracker.fen;
 	check( !tracker.adopt( bad, true ) && tracker.fen == kept_fen && tracker.sync == lucky::sync_state::synced, "tracker adopt rejects invalid" );
 	check( !tracker.resync( bad, true ) && tracker.fen == kept_fen && tracker.sync != lucky::sync_state::synced && tracker.note == "invalid position", "tracker invalid position" );
@@ -354,10 +387,11 @@ static auto test_engine( ) -> void
 	config.install( );
 	auto settings		 = config.get( );
 	settings.stockfish	 = fish.string( );
-	settings.movetime_ms = 80;
-	settings.lines		 = 2;
-	settings.hash_mb	 = 16;
-	settings.threads	 = 1;
+	settings.movetime_ms   = 80;
+	settings.keep_thinking = false;
+	settings.lines		   = 2;
+	settings.hash_mb	   = 16;
+	settings.threads	   = 1;
 	config.update( settings );
 
 	auto& engine = lucky::engine_t::instance( );
@@ -429,7 +463,7 @@ static auto test_engine( ) -> void
 	config.update( settings );
 	engine.set_options( );
 	engine.submit( start, 20 );
-	check( wait_until( engine, [ ]( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine before no moves" );
+	check( wait_until( engine, []( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine before no moves" );
 	engine.submit( other, 0 );
 	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return !snap.searching && snap.status == "no legal moves" && snap.line_count == 0 && snap.fen == other; }, 4000 ), "engine no legal moves" );
 
@@ -450,7 +484,7 @@ static auto test_engine( ) -> void
 	kill_stockfish_children( );
 	check( engine.start( ), "engine restart after stop" );
 	engine.submit( start, 20 );
-	check( wait_until( engine, [ ]( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine live before kill" );
+	check( wait_until( engine, []( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine live before kill" );
 	kill_stockfish_children( );
 	std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
 	check( engine.snapshot( ).status == "engine stopped" || !engine.snapshot( ).running, "engine death detected" );
@@ -458,7 +492,7 @@ static auto test_engine( ) -> void
 	kill_stockfish_children( );
 	std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
 
-	auto capped			= false;
+	auto capped			 = false;
 	const auto cap_start = std::chrono::steady_clock::now( );
 
 	while ( std::chrono::steady_clock::now( ) - cap_start < std::chrono::seconds( 20 ) )
@@ -491,13 +525,26 @@ static auto test_engine( ) -> void
 	const auto elapsed = std::chrono::duration_cast< std::chrono::milliseconds >( std::chrono::steady_clock::now( ) - spin ).count( );
 	check( starts >= 1 && elapsed < 2000 && engine.snapshot( ).status != "ready", "engine failed start does not spin" );
 
-	settings.stockfish	 = fish.string( );
-	settings.movetime_ms = 2000;
+	settings.stockfish	   = fish.string( );
+	settings.movetime_ms   = 80;
+	settings.keep_thinking = true;
+	config.update( settings );
+	engine.stop( );
+	check( engine.start( ), "engine start for keep thinking" );
+	engine.submit( start, 20 );
+	check( wait_until( engine, [ & ]( const lucky::analysis_t& snap ) { return snap.searching && snap.fen == start && snap.line_count > 0; }, 4000 ), "engine keep thinking has lines" );
+	std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
+	const auto thinking = engine.snapshot( );
+	check( thinking.searching && thinking.fen == start && thinking.line_count > 0, "engine keep thinking stays on" );
+	engine.stop( );
+
+	settings.keep_thinking = false;
+	settings.movetime_ms   = 2000;
 	config.update( settings );
 	engine.stop( );
 	check( engine.start( ), "engine start for shutdown" );
 	engine.submit( start, 20 );
-	check( wait_until( engine, [ ]( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine searching before shutdown" );
+	check( wait_until( engine, []( const lucky::analysis_t& snap ) { return snap.searching; }, 2000 ), "engine searching before shutdown" );
 	const auto shutting = std::chrono::steady_clock::now( );
 	engine.stop( );
 	const auto shutdown_ms = std::chrono::duration_cast< std::chrono::milliseconds >( std::chrono::steady_clock::now( ) - shutting ).count( );
