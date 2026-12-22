@@ -2,9 +2,18 @@
 
 #include <imgui.h>
 
+#if defined( _MSC_VER )
+	#pragma warning( push, 0 )
+#endif
+#include <chess.hpp>
+#if defined( _MSC_VER )
+	#pragma warning( pop )
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <string>
 
 static auto format_eval( const lucky::ranked_move_t& move, const bool white_to_move ) -> std::string
@@ -91,7 +100,171 @@ static auto piece_label( const char piece ) -> const char*
 	}
 }
 
-static auto draw_seen( const lucky::view_t& view, const float cell ) -> void
+static auto diagram_column( const int square, const bool white_at_bottom ) -> int
+{
+	const auto file = square % 8;
+
+	return white_at_bottom ? file : 7 - file;
+}
+
+static auto diagram_row( const int square, const bool white_at_bottom ) -> int
+{
+	const auto rank = square / 8;
+
+	return white_at_bottom ? 7 - rank : rank;
+}
+
+static auto diagram_center( const ImVec2 origin, const float cell, const int square, const bool white_at_bottom ) -> ImVec2
+{
+	const auto column = diagram_column( square, white_at_bottom );
+	const auto row	  = diagram_row( square, white_at_bottom );
+
+	return ImVec2( origin.x + ( static_cast< float >( column ) + 0.5f ) * cell, origin.y + ( static_cast< float >( row ) + 0.5f ) * cell );
+}
+
+static auto paint_diagram_arrow( ImDrawList* list, const ImVec2 from, const ImVec2 to, const ImU32 color, const float cell ) -> void
+{
+	const auto dx	   = to.x - from.x;
+	const auto dy	   = to.y - from.y;
+	const auto length = std::sqrt( dx * dx + dy * dy );
+
+	if ( length < 4.f )
+		return;
+
+	const auto ux	= dx / length;
+	const auto uy	= dy / length;
+	const auto head = std::min( cell * 0.34f, length * 0.38f );
+	const auto tip	= ImVec2( to.x - ux * cell * 0.16f, to.y - uy * cell * 0.16f );
+	const auto tail = ImVec2( from.x + ux * cell * 0.2f, from.y + uy * cell * 0.2f );
+	const auto base = ImVec2( tip.x - ux * head, tip.y - uy * head );
+	const auto px	= -uy * head * 0.42f;
+	const auto py	= ux * head * 0.42f;
+
+	list->AddLine( tail, base, color, std::max( 1.6f, cell * 0.1f ) );
+	list->AddTriangleFilled( tip, ImVec2( base.x + px, base.y + py ), ImVec2( base.x - px, base.y - py ), color );
+}
+
+static auto paint_ending( ImDrawList* list, const ImVec2 origin, const float cell, const lucky::view_t& view ) -> const char*
+{
+	if ( !view.synced || view.fen.empty( ) )
+		return nullptr;
+
+	try
+	{
+		chess::Board board( view.fen );
+		chess::Movelist moves;
+		chess::movegen::legalmoves( moves, board );
+
+		if ( !moves.empty( ) )
+			return nullptr;
+
+		const auto side = board.sideToMove( );
+
+		if ( !board.pieces( chess::PieceType::KING, side ) )
+			return nullptr;
+
+		const auto king	  = board.kingSq( side ).index( );
+		const auto white  = view.white_at_bottom;
+		const auto mate	  = board.inCheck( );
+		const auto tint	  = mate ? IM_COL32( 214, 48, 48, 120 ) : IM_COL32( 232, 186, 48, 110 );
+		const auto ink	  = mate ? IM_COL32( 214, 56, 48, 240 ) : IM_COL32( 214, 164, 32, 235 );
+		const auto column = diagram_column( king, white );
+		const auto row	  = diagram_row( king, white );
+		const auto x	  = origin.x + static_cast< float >( column ) * cell;
+		const auto y	  = origin.y + static_cast< float >( row ) * cell;
+
+		list->AddRectFilled( ImVec2( x, y ), ImVec2( x + cell, y + cell ), tint );
+		list->AddRect( ImVec2( x + 1.f, y + 1.f ), ImVec2( x + cell - 1.f, y + cell - 1.f ), ink, 0.f, 0, 2.f );
+
+		if ( mate )
+		{
+			auto checkers = board.checkers( );
+
+			while ( checkers )
+				paint_diagram_arrow( list, diagram_center( origin, cell, checkers.pop( ), white ), diagram_center( origin, cell, king, white ), ink, cell );
+
+			return "Checkmate";
+		}
+
+		auto flights = chess::attacks::king( board.kingSq( side ) );
+
+		while ( flights )
+		{
+			const auto square = static_cast< int >( flights.pop( ) );
+			const auto piece  = board.at( chess::Square( square ) );
+
+			if ( piece != chess::Piece::NONE && piece.color( ) == side )
+				continue;
+
+			if ( !board.isAttacked( chess::Square( square ), ~side ) )
+				continue;
+
+			auto attackers = chess::attacks::attackers( board, ~side, chess::Square( square ) );
+
+			if ( !attackers )
+				continue;
+
+			paint_diagram_arrow( list, diagram_center( origin, cell, attackers.pop( ), white ), diagram_center( origin, cell, square, white ), ink, cell );
+		}
+
+		auto snipers = board.pieces( chess::PieceType::BISHOP, ~side ) | board.pieces( chess::PieceType::ROOK, ~side ) | board.pieces( chess::PieceType::QUEEN, ~side );
+
+		while ( snipers )
+		{
+			const auto from	 = static_cast< int >( snipers.pop( ) );
+			const auto type	 = board.at( chess::Square( from ) ).type( );
+			const auto file	 = from % 8 - king % 8;
+			const auto rank	 = from / 8 - king / 8;
+			const auto line	 = file == 0 || rank == 0;
+			const auto slant = file != 0 && std::abs( file ) == std::abs( rank );
+
+			if ( type == chess::PieceType::ROOK && !line )
+				continue;
+
+			if ( type == chess::PieceType::BISHOP && !slant )
+				continue;
+
+			if ( type == chess::PieceType::QUEEN && !line && !slant )
+				continue;
+
+			const auto step_file = file == 0 ? 0 : ( file > 0 ? 1 : -1 );
+			const auto step_rank = rank == 0 ? 0 : ( rank > 0 ? 1 : -1 );
+			const auto steps	 = std::max( std::abs( file ), std::abs( rank ) );
+			auto pinned			 = -1;
+			auto blockers		 = 0;
+
+			for ( auto step = 1; step < steps; ++step )
+			{
+				const auto square = king + step_rank * step * 8 + step_file * step;
+				const auto piece  = board.at( chess::Square( square ) );
+
+				if ( piece == chess::Piece::NONE )
+					continue;
+
+				++blockers;
+				pinned = square;
+			}
+
+			if ( blockers != 1 )
+				continue;
+
+			const auto piece = board.at( chess::Square( pinned ) );
+
+			if ( piece.color( ) != side || piece.type( ) == chess::PieceType::KING )
+				continue;
+
+			paint_diagram_arrow( list, diagram_center( origin, cell, from, white ), diagram_center( origin, cell, pinned, white ), ink, cell );
+		}
+
+		return "Stalemate";
+	}
+	catch ( const std::exception& )
+	{
+		return nullptr;
+	}
+}
+
+static auto draw_seen( const lucky::view_t& view, const float cell ) -> const char*
 {
 	const auto origin = ImGui::GetCursorScreenPos( );
 	auto* list		  = ImGui::GetWindowDrawList( );
@@ -145,7 +318,9 @@ static auto draw_seen( const lucky::view_t& view, const float cell ) -> void
 		}
 	}
 
+	const auto ending = paint_ending( list, origin, cell, view );
 	ImGui::SetCursorScreenPos( ImVec2( origin.x + side, origin.y ) );
+	return ending;
 }
 
 static auto paint_eval_bar( const float ours, const bool you_white, const float height ) -> void
@@ -194,7 +369,7 @@ auto lucky::draw_moves( const view_t& view ) -> void
 
 	paint_eval_bar( ready ? ours : 0.5f, you_white, board );
 	ImGui::SetCursorScreenPos( ImVec2( row.x + 18.f, row.y ) );
-	draw_seen( view, cell );
+	const auto ending = draw_seen( view, cell );
 	ImGui::SetCursorScreenPos( ImVec2( row.x + 18.f + board + 8.f, row.y ) );
 	ImGui::BeginGroup( );
 
@@ -215,7 +390,9 @@ auto lucky::draw_moves( const view_t& view ) -> void
 	ImGui::EndChild( );
 	ImGui::PopStyleColor( );
 
-	if ( !ready )
+	if ( ending != nullptr )
+		ImGui::TextUnformatted( ending );
+	else if ( !ready )
 		ImGui::TextUnformatted( you_white ? "White. No lines yet." : "Black. No lines yet." );
 	else
 	{
